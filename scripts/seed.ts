@@ -5,8 +5,10 @@ import { Pool } from "pg";
 import bcrypt from "bcryptjs";
 import { sql } from "drizzle-orm";
 import * as s from "../src/db/schema";
+import { sslFor } from "../src/db/ssl";
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const url = process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL;
+const pool = new Pool({ connectionString: url, ssl: sslFor(url) });
 const db = drizzle(pool, { schema: s });
 
 async function main() {
