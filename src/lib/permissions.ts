@@ -1,0 +1,47 @@
+// Single place that says who can open what. Used by the sidebar AND by every page/action on the server.
+import type { Role } from "@/db/schema";
+
+export type Section = "Overview" | "Commerce" | "Apps" | "System";
+
+export type NavItem = {
+  href: string;
+  label: string;
+  icon: string; // lucide icon name, mapped in the sidebar
+  section: Section;
+  roles: Role[];
+  step: number; // build-order step that fills this page in (spec section 8)
+};
+
+const ALL: Role[] = ["ADMIN", "CALL_CENTER", "TECHNICIAN"];
+const OFFICE: Role[] = ["ADMIN", "CALL_CENTER"];
+const ADMIN: Role[] = ["ADMIN"];
+
+export const NAV: NavItem[] = [
+  { href: "/", label: "Dashboard", icon: "LayoutDashboard", section: "Overview", roles: ALL, step: 1 },
+  { href: "/jobs", label: "Jobs", icon: "Wrench", section: "Commerce", roles: ALL, step: 3 },
+  { href: "/services", label: "Repair Services", icon: "Tags", section: "Commerce", roles: OFFICE, step: 2 },
+  { href: "/customers", label: "Customers", icon: "Users", section: "Commerce", roles: OFFICE, step: 2 },
+  { href: "/invoices", label: "Invoices", icon: "Receipt", section: "Commerce", roles: OFFICE, step: 4 },
+  { href: "/schedule", label: "Work Schedule", icon: "CalendarDays", section: "Apps", roles: ALL, step: 5 },
+  { href: "/map", label: "Map", icon: "MapPin", section: "Apps", roles: ALL, step: 6 },
+  { href: "/mail", label: "Mail", icon: "Mail", section: "Apps", roles: OFFICE, step: 8 },
+  { href: "/media", label: "Media", icon: "Image", section: "Apps", roles: OFFICE, step: 9 },
+  { href: "/sessions", label: "Sessions", icon: "MonitorSmartphone", section: "Apps", roles: ADMIN, step: 9 },
+  { href: "/technicians", label: "Technicians", icon: "HardHat", section: "System", roles: ADMIN, step: 9 },
+  { href: "/settings", label: "Settings", icon: "Settings", section: "System", roles: ADMIN, step: 9 },
+];
+
+export function canAccess(role: Role, href: string): boolean {
+  const item = NAV.find((n) => n.href === href);
+  return item ? item.roles.includes(role) : false;
+}
+
+export function navFor(role: Role): NavItem[] {
+  return NAV.filter((n) => n.roles.includes(role));
+}
+
+export const ROLE_LABEL: Record<Role, string> = {
+  ADMIN: "Admin",
+  CALL_CENTER: "Call center",
+  TECHNICIAN: "Technician",
+};

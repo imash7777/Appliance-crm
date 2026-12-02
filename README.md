@@ -1,36 +1,73 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Appliance CRM
 
-## Getting Started
+Admin system for an appliance repair company: jobs, customers, price list, invoices,
+calendar, map, notifications and user accounts for admins, call center staff and technicians.
+Built from the spec "Appliance Repair CRM: full build spec for Claude Code".
 
-First, run the development server:
+**Status: build step 1 of 9 done** – project setup, database, login, roles, sidebar layout,
+and a live dashboard. Other screens show which step builds them.
+
+## What's inside
+
+| Part | Tool |
+| --- | --- |
+| App | Next.js 16 (App Router, TypeScript), Tailwind CSS 4, lucide icons |
+| Database | Postgres + Drizzle ORM (schema in `src/db/schema.ts`, migrations in `drizzle/`) |
+| Login | Email + password (bcrypt), signed session cookie backed by a `sessions` table |
+
+Security already in place: hashed passwords, sessions you can revoke, role checks on the server
+in every page (`src/lib/auth.ts`), login rate limit (5 failed tries per email or IP per 15 min),
+suspended/inactive users blocked, every login and failed login written to `audit_logs`.
+
+Who sees what is set in one file: `src/lib/permissions.ts`.
+Technicians only see their own jobs and never see Customers, Invoices, Technicians or Settings.
+
+## Run it on your computer
+
+You need Node.js 20+ and a Postgres database (free at supabase.com or neon.tech, or local).
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env        # then fill in DATABASE_URL and SESSION_SECRET
+npm run db:migrate          # creates the tables
+npm run db:seed             # first admin + price list + demo data
+npm run dev                 # open http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Demo logins created by the seed (fictional data):
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Role | Email | Password |
+| --- | --- | --- |
+| Admin | value of `SEED_ADMIN_EMAIL` (default admin@example.com) | value of `SEED_ADMIN_PASSWORD` (default change-me-now) |
+| Call center | callcenter@example.com | demo1234 |
+| Technician | tech@example.com | demo1234 |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+For a real database run `SEED_DEMO=false npm run db:seed` so no demo users are created,
+and use a strong admin password.
 
-## Learn More
+## Useful commands
 
-To learn more about Next.js, take a look at the following resources:
+- `npm run db:generate` – after changing `src/db/schema.ts`, makes a new migration file
+- `npm run db:migrate` – applies migrations to the database
+- `npm run db:studio` – browse the database in your browser
+- `npm run lint` / `npm run build`
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Put it online (step 9, can be done early)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. Push this folder to a private GitHub repo.
+2. Create a project on vercel.com from that repo.
+3. Add the environment variables `DATABASE_URL` and `SESSION_SECRET` in Vercel.
+4. Run `npm run db:migrate` and `npm run db:seed` once against the production database.
+5. In Vercel → Domains, add `admin.yourdomain.com` and set the DNS record it shows you.
 
-## Deploy on Vercel
+## Build order (spec section 8)
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. ✅ Project setup, database, login, roles, sidebar layout
+2. Customers and Repair Services
+3. Jobs list, job page, status workflow and history
+4. Invoices, PDF, signature, email
+5. Calendar
+6. Map with geocoding and pins
+7. Technician mobile view: On The Way, signature, complete
+8. Notifications with delay and cancel, SMS
+9. Settings, two-factor login, system logs, polish, deploy

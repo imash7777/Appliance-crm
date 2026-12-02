@@ -1,0 +1,232 @@
+// Appliance Repair CRM – database schema (spec section 5)
+// Money is stored in cents (integer) to avoid rounding errors.
+import {
+  pgTable, pgEnum, text, integer, boolean, timestamp, doublePrecision, jsonb, serial, index,
+} from "drizzle-orm/pg-core";
+import { relations } from "drizzle-orm";
+
+const id = () => text("id").primaryKey().$defaultFn(() => crypto.randomUUID());
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () =>
+  timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date());
+
+// ---------- Enums ----------
+export const roleEnum = pgEnum("role", ["ADMIN", "CALL_CENTER", "TECHNICIAN"]);
+export const userStatusEnum = pgEnum("user_status", ["ACTIVE", "INACTIVE", "SUSPENDED"]);
+export const customerStatusEnum = pgEnum("customer_status", ["ACTIVE", "INACTIVE"]);
+export const serviceStatusEnum = pgEnum("service_status", ["ACTIVE", "DRAFT", "ARCHIVED"]);
+// Order matters: workflow order from spec section 6
+export const jobStatusEnum = pgEnum("job_status", [
+  "NEW_ORDER", "ASSIGNED", "FOLLOW_UP", "PART_ORDERED", "PART_DELIVERED",
+  "REPAIR_COMPLETED", "INVOICED", "COMPLETED", "REFUND", "CANCELLED",
+]);
+export const contactChannelEnum = pgEnum("contact_channel", ["SMS", "EMAIL", "PHONE"]);
+export const paymentMethodEnum = pgEnum("payment_method", ["CASH", "CARD", "CHECK", "ZELLE", "OTHER"]);
+export const lineItemKindEnum = pgEnum("line_item_kind", ["SERVICE", "PART"]);
+export const invoiceStatusEnum = pgEnum("invoice_status", ["DRAFT", "PENDING", "PAID", "REFUND", "OVERDUE"]);
+export const notificationChannelEnum = pgEnum("notification_channel", ["EMAIL", "SMS"]);
+export const notificationAudienceEnum = pgEnum("notification_audience", ["CUSTOMER", "ADMIN"]);
+
+// ---------- People ----------
+export const users = pgTable("users", {
+  id: id(),
+  email: text("email").notNull().unique(),
+  name: text("name").notNull(),
+  phone: text("phone"),
+  passwordHash: text("password_hash").notNull(),
+  role: roleEnum("role").notNull().default("TECHNICIAN"),
+  status: userStatusEnum("status").notNull().default("ACTIVE"),
+  // Two-factor auth (TOTP) – wired up in build step 9 (Settings)
+  totpSecret: text("totp_secret"),
+  totpEnabled: boolean("totp_enabled").notNull().default(false),
+  lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const sessions = pgTable("sessions", {
+  id: id(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  createdAt: createdAt(),
+}, (t) => [index("sessions_user_idx").on(t.userId)]);
+
+export const customers = pgTable("customers", {
+  id: id(),
+  name: text("name").notNull(),
+  email: text("email"),
+  phone: text("phone").notNull(),
+  address: text("address"),
+  city: text("city"),
+  state: text("state"),
+  zip: text("zip"),
+  latitude: doublePrecision("latitude"),
+  longitude: doublePrecision("longitude"),
+  status: customerStatusEnum("status").notNull().default("ACTIVE"),
+  notes: text("notes"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index("customers_phone_idx").on(t.phone), index("customers_name_idx").on(t.name)]);
+
+// ---------- Price list ----------
+export const repairServices = pgTable("repair_services", {
+  id: id(),
+  name: text("name").notNull(),
+  description: text("description"),
+  priceCents: integer("price_cents").notNull(),
+  status: serviceStatusEnum("status").notNull().default("ACTIVE"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+// ---------- Jobs ----------
+export const jobs = pgTable("jobs", {
+  id: id(),
+  number: serial("number").notNull().unique(), // shown as JOB-#####
+  title: text("title").notNull(),
+  applianceType: text("appliance_type"),
+  brand: text("brand"),
+  model: text("model"),
+  serialNumber: text("serial_number"),
+  problem: text("problem"),
+  customerId: text("customer_id").notNull().references(() => customers.id),
+  address: text("address"), // service address, may differ from customer's
+  latitude: doublePrecision("latitude"),
+  longitude: doublePrecision("longitude"),
+  technicianId: text("technician_id").references(() => users.id),
+  createdById: text("created_by_id").references(() => users.id),
+  status: jobStatusEnum("status").notNull().default("NEW_ORDER"),
+  preferredDate: timestamp("preferred_date", { withTimezone: true }),
+  timeWindow: text("time_window"), // e.g. "8:00 AM - 12:00 PM"
+  confirmed: boolean("confirmed").notNull().default(false),
+  confirmedVia: contactChannelEnum("confirmed_via"),
+  onTheWayAt: timestamp("on_the_way_at", { withTimezone: true }),
+  notes: text("notes"), // visible to technician
+  adminNotes: text("admin_notes"), // office only
+  subtotalCents: integer("subtotal_cents").notNull().default(0),
+  taxCents: integer("tax_cents").notNull().default(0),
+  shippingCents: integer("shipping_cents").notNull().default(0),
+  totalCents: integer("total_cents").notNull().default(0),
+  depositCents: integer("deposit_cents").notNull().default(0),
+  paymentMethod: paymentMethodEnum("payment_method"),
+  customerLeftReview: boolean("customer_left_review").notNull().default(false),
+  signatureImage: text("signature_image"), // data URL
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("jobs_status_idx").on(t.status),
+  index("jobs_technician_idx").on(t.technicianId),
+  index("jobs_preferred_date_idx").on(t.preferredDate),
+]);
+
+export const jobStatusHistory = pgTable("job_status_history", {
+  id: id(),
+  jobId: text("job_id").notNull().references(() => jobs.id, { onDelete: "cascade" }),
+  fromStatus: jobStatusEnum("from_status"),
+  toStatus: jobStatusEnum("to_status").notNull(),
+  changedById: text("changed_by_id").references(() => users.id),
+  note: text("note"),
+  createdAt: createdAt(),
+}, (t) => [index("job_status_history_job_idx").on(t.jobId)]);
+
+export const jobLineItems = pgTable("job_line_items", {
+  id: id(),
+  jobId: text("job_id").notNull().references(() => jobs.id, { onDelete: "cascade" }),
+  kind: lineItemKindEnum("kind").notNull(),
+  repairServiceId: text("repair_service_id").references(() => repairServices.id),
+  description: text("description").notNull(),
+  quantity: integer("quantity").notNull().default(1),
+  unitPriceCents: integer("unit_price_cents").notNull(),
+  unitCostCents: integer("unit_cost_cents"), // what the company paid for a part
+  createdAt: createdAt(),
+});
+
+// ---------- Invoices ----------
+export const invoices = pgTable("invoices", {
+  id: id(),
+  number: text("number").notNull().unique(), // INV-YYMMDD-####
+  jobId: text("job_id").notNull().references(() => jobs.id),
+  status: invoiceStatusEnum("status").notNull().default("DRAFT"),
+  isDeposit: boolean("is_deposit").notNull().default(false),
+  issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+  dueAt: timestamp("due_at", { withTimezone: true }),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
+  taxRateBps: integer("tax_rate_bps").notNull().default(0), // 700 = 7%
+  subtotalCents: integer("subtotal_cents").notNull().default(0),
+  taxCents: integer("tax_cents").notNull().default(0),
+  totalCents: integer("total_cents").notNull().default(0),
+  paymentMethod: paymentMethodEnum("payment_method"),
+  workDescription: text("work_description"),
+  depositEmailSent: boolean("deposit_email_sent").notNull().default(false),
+  finalEmailSent: boolean("final_email_sent").notNull().default(false),
+  signatureImage: text("signature_image"),
+  createdById: text("created_by_id").references(() => users.id),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index("invoices_status_idx").on(t.status)]);
+
+// ---------- Notifications, settings, logs ----------
+export const notifications = pgTable("notifications", {
+  id: id(),
+  channel: notificationChannelEnum("channel").notNull(),
+  audience: notificationAudienceEnum("audience").notNull(),
+  jobId: text("job_id").references(() => jobs.id, { onDelete: "set null" }),
+  template: text("template").notNull(), // e.g. "status:ASSIGNED"
+  recipient: text("recipient").notNull(),
+  body: text("body").notNull(),
+  scheduledFor: timestamp("scheduled_for", { withTimezone: true }).notNull(),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  error: text("error"),
+  createdAt: createdAt(),
+}, (t) => [index("notifications_queue_idx").on(t.scheduledFor, t.sentAt, t.cancelledAt)]);
+
+// Key/value store for App Settings (company info, delays, templates…)
+export const settings = pgTable("settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+  updatedAt: updatedAt(),
+});
+
+export const auditLogs = pgTable("audit_logs", {
+  id: id(),
+  userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+  action: text("action").notNull(), // "login", "login.failed", "job.status", …
+  entity: text("entity"),
+  entityId: text("entity_id"),
+  details: jsonb("details"),
+  ipAddress: text("ip_address"),
+  createdAt: createdAt(),
+}, (t) => [index("audit_logs_created_idx").on(t.createdAt), index("audit_logs_action_ip_idx").on(t.action, t.ipAddress)]);
+
+// ---------- Relations (for db.query.* with `with:`) ----------
+export const usersRelations = relations(users, ({ many }) => ({
+  sessions: many(sessions),
+  assignedJobs: many(jobs, { relationName: "technician" }),
+}));
+export const sessionsRelations = relations(sessions, ({ one }) => ({
+  user: one(users, { fields: [sessions.userId], references: [users.id] }),
+}));
+export const customersRelations = relations(customers, ({ many }) => ({ jobs: many(jobs) }));
+export const jobsRelations = relations(jobs, ({ one, many }) => ({
+  customer: one(customers, { fields: [jobs.customerId], references: [customers.id] }),
+  technician: one(users, { fields: [jobs.technicianId], references: [users.id], relationName: "technician" }),
+  lineItems: many(jobLineItems),
+  statusHistory: many(jobStatusHistory),
+  invoices: many(invoices),
+}));
+export const jobLineItemsRelations = relations(jobLineItems, ({ one }) => ({
+  job: one(jobs, { fields: [jobLineItems.jobId], references: [jobs.id] }),
+}));
+export const jobStatusHistoryRelations = relations(jobStatusHistory, ({ one }) => ({
+  job: one(jobs, { fields: [jobStatusHistory.jobId], references: [jobs.id] }),
+}));
+export const invoicesRelations = relations(invoices, ({ one }) => ({
+  job: one(jobs, { fields: [invoices.jobId], references: [jobs.id] }),
+}));
+
+export type User = typeof users.$inferSelect;
+export type Role = (typeof roleEnum.enumValues)[number];
+export type JobStatus = (typeof jobStatusEnum.enumValues)[number];
