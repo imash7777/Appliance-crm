@@ -38,6 +38,7 @@ export async function totalsByTechnician(user: CurrentUser, f: ReportFilter) {
     .select({
       technicianId: t.jobReports.technicianId,
       name: t.users.name,
+      commissionBps: t.users.commissionBps,
       jobs: sql<number>`count(*)::int`,
       revenue: sql<number>`coalesce(sum(${t.jobReports.amountCents}),0)::int`,
       parts: sql<number>`coalesce(sum(${partsTotal.cents}),0)::int`,
@@ -48,7 +49,7 @@ export async function totalsByTechnician(user: CurrentUser, f: ReportFilter) {
     .innerJoin(t.users, eq(t.jobReports.technicianId, t.users.id))
     .leftJoin(partsTotal, eq(partsTotal.reportId, t.jobReports.id))
     .where(where(user, f))
-    .groupBy(t.jobReports.technicianId, t.users.name)
+    .groupBy(t.jobReports.technicianId, t.users.name, t.users.commissionBps)
     .orderBy(desc(sql`sum(${t.jobReports.amountCents})`));
 }
 

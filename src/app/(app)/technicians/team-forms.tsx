@@ -35,7 +35,10 @@ export function AddUserForm() {
           {ROLE_OPTIONS.map((r) => <option key={r.v} value={r.v}>{r.l}</option>)}
         </select>
       </label>
-      <label className="text-sm sm:col-span-2">Password (give this to them)
+      <label className="text-sm">Salary % (of job total after parts)
+        <input name="commission" inputMode="decimal" defaultValue="40" className="input mt-1" />
+      </label>
+      <label className="text-sm">Password (give this to them)
         <input name="password" required minLength={8} defaultValue={pw} className="input mt-1 font-mono" />
       </label>
       <div className="flex items-center gap-3 sm:col-span-2">
@@ -46,7 +49,7 @@ export function AddUserForm() {
   );
 }
 
-export function EditUserForm({ u }: { u: { id: string; name: string; phone: string | null; role: string; status: string } }) {
+export function EditUserForm({ u }: { u: { id: string; name: string; phone: string | null; role: string; status: string; commissionBps: number } }) {
   const [state, action, pending] = useActionState<TeamState, FormData>(updateUser, {});
   return (
     <form onSubmit={submitWith(action)} className="grid gap-3 sm:grid-cols-2">
@@ -65,7 +68,10 @@ export function EditUserForm({ u }: { u: { id: string; name: string; phone: stri
           <option value="SUSPENDED">Suspended (can&apos;t log in)</option>
         </select>
       </label>
-      <label className="text-sm sm:col-span-2">New password (leave empty to keep)
+      <label className="text-sm">Salary % (of job total after parts)
+        <input name="commission" inputMode="decimal" defaultValue={String(u.commissionBps / 100)} className="input mt-1" />
+      </label>
+      <label className="text-sm">New password (leave empty to keep)
         <input name="password" minLength={8} autoComplete="new-password" className="input mt-1 font-mono" />
       </label>
       <div className="flex items-center gap-3 sm:col-span-2">

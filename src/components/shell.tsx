@@ -4,14 +4,14 @@ import { usePathname } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import {
   LayoutDashboard, Wrench, Tags, Users, Receipt, CalendarDays, MapPin, Mail, Image as ImageIcon,
-  MonitorSmartphone, HardHat, Settings, ClipboardList, Bell, Moon, Sun, Menu, LogOut, PanelLeftClose, PanelLeftOpen, X,
+  MonitorSmartphone, HardHat, Settings, ClipboardList, Wallet, Bell, Moon, Sun, Menu, LogOut, PanelLeftClose, PanelLeftOpen, X,
 } from "lucide-react";
 import type { NavItem, Section } from "@/lib/permissions";
 import { logout } from "@/app/login/actions";
 
 const ICONS = {
   LayoutDashboard, Wrench, Tags, Users, Receipt, CalendarDays, MapPin, Mail, Image: ImageIcon,
-  MonitorSmartphone, HardHat, Settings, ClipboardList,
+  MonitorSmartphone, HardHat, Settings, ClipboardList, Wallet,
 } as const;
 const SECTIONS: Section[] = ["Overview", "Commerce", "Apps", "System"];
 
@@ -110,7 +110,7 @@ export function Shell({ user, nav, children }: { user: ShellUser; nav: NavItem[]
   return (
     <div className="flex min-h-dvh">
       {/* Desktop sidebar */}
-      <aside className={`sticky top-0 hidden h-dvh shrink-0 transition-[width] md:block ${collapsed ? "w-[72px]" : "w-64"}`}>
+      <aside className={`print:hidden sticky top-0 hidden h-dvh shrink-0 transition-[width] md:block ${collapsed ? "w-[72px]" : "w-64"}`}>
         {sidebar(collapsed)}
       </aside>
 
@@ -127,7 +127,7 @@ export function Shell({ user, nav, children }: { user: ShellUser; nav: NavItem[]
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top bar */}
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-slate-200 bg-white/90 px-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
+        <header className="print:hidden sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-slate-200 bg-white/90 px-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
           <button onClick={() => setMobileOpen(true)} className="rounded-lg p-2 hover:bg-slate-100 md:hidden dark:hover:bg-slate-800" aria-label="Open menu"><Menu size={20} /></button>
           <button onClick={toggleCollapsed} className="hidden rounded-lg p-2 hover:bg-slate-100 md:block dark:hover:bg-slate-800" aria-label="Collapse sidebar">
             {collapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}

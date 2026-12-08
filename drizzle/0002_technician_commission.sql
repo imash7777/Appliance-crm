@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "commission_bps" integer DEFAULT 4000 NOT NULL;

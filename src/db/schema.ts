@@ -36,6 +36,8 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   role: roleEnum("role").notNull().default("TECHNICIAN"),
   status: userStatusEnum("status").notNull().default("ACTIVE"),
+  // Technician pay: share of (job total − parts), in basis points. 4000 = 40%
+  commissionBps: integer("commission_bps").notNull().default(4000),
   // Two-factor auth (TOTP) – wired up in build step 9 (Settings)
   totpSecret: text("totp_secret"),
   totpEnabled: boolean("totp_enabled").notNull().default(false),

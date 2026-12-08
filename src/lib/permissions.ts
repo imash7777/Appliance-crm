@@ -20,6 +20,7 @@ const ADMIN: Role[] = ["ADMIN"];
 export const NAV: NavItem[] = [
   { href: "/", label: "Dashboard", icon: "LayoutDashboard", section: "Overview", roles: ALL, step: 1, built: true },
   { href: "/reports", label: "Job reports", icon: "ClipboardList", section: "Overview", roles: ALL, step: 1, built: true },
+  { href: "/payroll", label: "Payroll", icon: "Wallet", section: "Overview", roles: ADMIN, step: 1, built: true },
   { href: "/jobs", label: "Jobs", icon: "Wrench", section: "Commerce", roles: ALL, step: 3 },
   { href: "/services", label: "Repair Services", icon: "Tags", section: "Commerce", roles: OFFICE, step: 2 },
   { href: "/customers", label: "Customers", icon: "Users", section: "Commerce", roles: OFFICE, step: 2 },

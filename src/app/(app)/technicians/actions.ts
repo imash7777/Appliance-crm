@@ -6,6 +6,14 @@ import { z } from "zod";
 import { db, t } from "@/db";
 import { audit, requireRole } from "@/lib/auth";
 
+/** "40" or "40%" or "37.5" → basis points (4000). null if not 0–100. */
+function parsePercent(v: FormDataEntryValue | null): number | null {
+  const s = String(v ?? "").replace(/[%\s]/g, "");
+  if (s === "") return null;
+  const n = Number(s);
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n * 100) : null;
+}
+
 export type TeamState = { error?: string; ok?: string };
 
 const roles = ["ADMIN", "CALL_CENTER", "TECHNICIAN"] as const;
@@ -20,11 +28,12 @@ export async function addUser(_prev: TeamState, fd: FormData): Promise<TeamState
     password: z.string().min(8, "Password must be at least 8 characters").max(200),
   }).safeParse(Object.fromEntries(fd));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const commissionBps = parsePercent(fd.get("commission")) ?? 4000;
   const exists = await db.query.users.findFirst({ where: eq(t.users.email, parsed.data.email) });
   if (exists) return { error: "Someone already uses that email." };
   const [u] = await db.insert(t.users).values({
     name: parsed.data.name, email: parsed.data.email, phone: parsed.data.phone || null, role: parsed.data.role,
-    passwordHash: await bcrypt.hash(parsed.data.password, 12),
+    passwordHash: await bcrypt.hash(parsed.data.password, 12), commissionBps,
   }).returning({ id: t.users.id });
   await audit("user.create", { userId: admin.id, entity: "user", entityId: u.id, details: { role: parsed.data.role } });
   revalidatePath("/technicians");
@@ -50,6 +59,8 @@ export async function updateUser(_prev: TeamState, fd: FormData): Promise<TeamSt
     if (!others) return { error: "You need at least one active admin." };
   }
 
+  const commissionBps = parsePercent(fd.get("commission"));
+  if (commissionBps === null) return { error: "Salary % must be a number from 0 to 100." };
   const password = String(fd.get("password") ?? "");
   if (password && password.length < 8) return { error: "New password must be at least 8 characters." };
 
@@ -58,11 +69,12 @@ export async function updateUser(_prev: TeamState, fd: FormData): Promise<TeamSt
     phone: String(fd.get("phone") ?? "").trim() || null,
     role: role as (typeof roles)[number],
     status: status as "ACTIVE" | "INACTIVE" | "SUSPENDED",
+    commissionBps,
     ...(password ? { passwordHash: await bcrypt.hash(password, 12) } : {}),
   }).where(eq(t.users.id, id));
   // Logging them out everywhere when their password or access changes
   if (password || status !== "ACTIVE") await db.delete(t.sessions).where(eq(t.sessions.userId, id));
-  await audit("user.update", { userId: admin.id, entity: "user", entityId: id, details: { role, status, passwordChanged: !!password } });
+  await audit("user.update", { userId: admin.id, entity: "user", entityId: id, details: { role, status, commissionBps, passwordChanged: !!password } });
   revalidatePath("/technicians");
   return { ok: "Saved." };
 }
