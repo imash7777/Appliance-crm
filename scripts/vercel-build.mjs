@@ -3,7 +3,7 @@ import { execSync } from "node:child_process";
 const run = (cmd) => execSync(cmd, { stdio: "inherit" });
 
 if (process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL) {
-  run("npx drizzle-kit migrate");
+  run("node scripts/migrate.mjs");
   if (process.env.SEED_ADMIN_EMAIL && process.env.SEED_ADMIN_PASSWORD) {
     run("npx tsx scripts/seed.ts");
   }
