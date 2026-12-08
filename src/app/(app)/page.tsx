@@ -1,114 +1,209 @@
-import { and, desc, eq, sql, type SQL } from "drizzle-orm";
-import { db, t } from "@/db";
-import { jobStatusEnum } from "@/db/schema";
-import { requirePage } from "@/lib/auth";
+import Link from "next/link";
+import { Plus, Star } from "lucide-react";
+import { requirePage, type CurrentUser } from "@/lib/auth";
 import { ROLE_LABEL } from "@/lib/permissions";
-import { jobNo, money, STATUS_COLOR, STATUS_LABEL } from "@/lib/format";
+import { listReports, partsBySource, seriesBy, technicianOptions, totalsByTechnician } from "@/lib/report-data";
+import { buckets, DEFAULT_REVIEW_BONUS_CENTS, fmtDate, resolvePeriod, todayStr } from "@/lib/reports";
+import { getSetting } from "@/lib/settings";
+import { money } from "@/lib/format";
+import { PeriodFilter } from "@/components/period-filter";
+import { BarChart } from "@/components/bar-chart";
 
 export const metadata = { title: "Dashboard" };
 
-export default async function Dashboard() {
+export default async function Dashboard({ searchParams }: PageProps<"/">) {
   const user = await requirePage("/");
-  // Technicians only ever see their own jobs (spec section 6)
-  const scope: SQL | undefined = user.role === "TECHNICIAN" ? eq(t.jobs.technicianId, user.id) : undefined;
+  const bonus = await getSetting<number>("reports.reviewBonusCents", DEFAULT_REVIEW_BONUS_CENTS);
+  if (user.role === "TECHNICIAN") return <TechnicianHome user={user} bonus={bonus} />;
 
-  const [totals] = await db
-    .select({
-      jobs: sql<number>`count(*)::int`,
-      revenue: sql<number>`coalesce(sum(${t.jobs.totalCents}) filter (where ${t.jobs.status} = 'COMPLETED'), 0)::int`,
-      pending: sql<number>`coalesce(sum(${t.jobs.totalCents}) filter (where ${t.jobs.status} not in ('COMPLETED','REFUND','CANCELLED')), 0)::int`,
-      deposits: sql<number>`coalesce(sum(${t.jobs.depositCents}), 0)::int`,
-      reviews: sql<number>`count(*) filter (where ${t.jobs.customerLeftReview})::int`,
-    })
-    .from(t.jobs)
-    .where(scope);
+  const sp = await searchParams;
+  const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
+  const period = resolvePeriod(str("period"), str("from"), str("to"));
+  const technicianId = str("tech") || undefined;
+  const f = { from: period.from, to: period.to, technicianId };
+  const days = (Date.parse(period.to) - Date.parse(period.from)) / 86400000 + 1;
+  const autoGroup = days <= 31 ? "day" : days <= 120 ? "week" : "month";
+  const group = (["day", "week", "month"].includes(str("group") ?? "") ? str("group") : autoGroup) as "day" | "week" | "month";
 
-  const [parts] = await db
-    .select({ cost: sql<number>`coalesce(sum(${t.jobLineItems.quantity} * coalesce(${t.jobLineItems.unitCostCents}, 0)), 0)::int` })
-    .from(t.jobLineItems)
-    .innerJoin(t.jobs, eq(t.jobLineItems.jobId, t.jobs.id))
-    .where(and(eq(t.jobLineItems.kind, "PART"), scope));
+  const [techs, rows, series, sources, latest] = await Promise.all([
+    technicianOptions(),
+    totalsByTechnician(user, f),
+    seriesBy(user, f, group),
+    partsBySource(user, f),
+    listReports(user, f, 6),
+  ]);
 
-  const byStatus = await db
-    .select({ status: t.jobs.status, n: sql<number>`count(*)::int` })
-    .from(t.jobs).where(scope).groupBy(t.jobs.status);
-  const countOf = (s: string) => byStatus.find((b) => b.status === s)?.n ?? 0;
+  const sum = (k: "jobs" | "revenue" | "parts" | "reviews") => rows.reduce((s, r) => s + r[k], 0);
+  const jobs = sum("jobs"), revenue = sum("revenue"), parts = sum("parts"), reviews = sum("reviews");
 
-  const [{ techs }] = await db
-    .select({ techs: sql<number>`count(*)::int` })
-    .from(t.users).where(and(eq(t.users.role, "TECHNICIAN"), eq(t.users.status, "ACTIVE")));
-
-  const recent = await db.query.jobs.findMany({
-    where: scope,
-    orderBy: [desc(t.jobs.createdAt)],
-    limit: 8,
-    with: { customer: { columns: { name: true } }, technician: { columns: { name: true } } },
+  const byBucket = new Map<string, number>();
+  for (const s of series) byBucket.set(s.bucket, (byBucket.get(s.bucket) ?? 0) + s.jobs);
+  const points = buckets(period.from, period.to, group).map((b) => {
+    const n = byBucket.get(b) ?? 0;
+    return {
+      label: group === "month" ? fmtDate(b, { month: "short" }) : fmtDate(b, { month: "numeric", day: "numeric" }),
+      sublabel: group === "week" ? `Week of ${fmtDate(b)}` : group === "month" ? fmtDate(b, { month: "long", year: "numeric" }) : fmtDate(b, { weekday: "short", month: "short", day: "numeric" }),
+      value: n,
+      display: `${n} job${n === 1 ? "" : "s"}`,
+    };
   });
-
-  const kpis = [
-    { label: user.role === "TECHNICIAN" ? "My jobs" : "Total jobs", value: String(totals.jobs) },
-    { label: "Revenue (completed)", value: money(totals.revenue) },
-    { label: "Pending", value: money(totals.pending) },
-    { label: "Deposits collected", value: money(totals.deposits) },
-    { label: "Parts cost", value: money(parts.cost) },
-    { label: "Google reviews", value: String(totals.reviews) },
-    ...(user.role !== "TECHNICIAN" ? [{ label: "Active technicians", value: String(techs) }] : []),
-  ];
+  const keep = { period: period.key, ...(period.key === "custom" ? { from: period.from, to: period.to } : {}), ...(technicianId ? { tech: technicianId } : {}) };
+  const groupHref = (g: string) => `/?${new URLSearchParams({ ...keep, group: g })}`;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Welcome, {user.name.split(" ")[0]}</h1>
-        <p className="text-sm text-slate-500">Signed in as {ROLE_LABEL[user.role]}</p>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {kpis.map((k) => (
-          <div key={k.label} className="card">
-            <p className="text-xs text-slate-500">{k.label}</p>
-            <p className="mt-1 text-xl font-semibold tabular-nums">{k.value}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="card">
-        <h2 className="mb-3 font-semibold">Jobs by status</h2>
-        <div className="flex flex-wrap gap-2">
-          {jobStatusEnum.enumValues.map((s) => (
-            <span key={s} className={`rounded-full px-3 py-1 text-xs font-medium ${STATUS_COLOR[s]}`}>
-              {STATUS_LABEL[s]} · {countOf(s)}
-            </span>
-          ))}
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">Dashboard</h1>
+          <p className="text-sm text-slate-500">Signed in as {ROLE_LABEL[user.role]}</p>
         </div>
+        <Link href="/reports/new" className="btn"><Plus size={16} /> Add report</Link>
+      </div>
+
+      <PeriodFilter basePath="/" period={period} technicianId={technicianId} technicians={techs} extra={str("group") ? { group } : {}} />
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+        <Tile label="Jobs" value={String(jobs)} />
+        <Tile label="Job total" value={money(revenue)} />
+        <Tile label="Parts cost" value={money(parts)} />
+        <Tile label="After parts" value={money(revenue - parts)} />
+        <Tile label="Google reviews" value={String(reviews)} />
+        <Tile label={`Review bonus (${money(bonus)} each)`} value={money(reviews * bonus)} />
       </div>
 
       <div className="card overflow-x-auto p-0">
-        <h2 className="p-4 pb-2 font-semibold">{user.role === "TECHNICIAN" ? "My latest jobs" : "Latest jobs"}</h2>
-        {recent.length === 0 ? (
-          <p className="px-4 pb-4 text-sm text-slate-500">No jobs yet.</p>
-        ) : (
+        <h2 className="p-4 pb-2 font-semibold">By technician</h2>
+        {rows.length === 0 ? <p className="px-4 pb-4 text-sm text-slate-500">No reports in this period.</p> : (
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-slate-500">
               <tr className="border-b border-slate-200 dark:border-slate-800">
-                <th className="px-4 py-2">Job</th><th className="px-4 py-2">Customer</th>
-                <th className="px-4 py-2">Technician</th><th className="px-4 py-2">Status</th>
-                <th className="px-4 py-2 text-right">Amount</th>
+                <th className="px-4 py-2">Technician</th>
+                <th className="px-4 py-2 text-right">Jobs</th>
+                <th className="px-4 py-2 text-right">Job total</th>
+                <th className="px-4 py-2 text-right">Parts</th>
+                <th className="px-4 py-2 text-right">After parts</th>
+                <th className="px-4 py-2 text-right">Avg / job</th>
+                <th className="px-4 py-2 text-right">Jobs / day worked</th>
+                <th className="px-4 py-2 text-right">Reviews</th>
+                <th className="px-4 py-2 text-right">Review bonus</th>
               </tr>
             </thead>
-            <tbody>
-              {recent.map((j) => (
-                <tr key={j.id} className="border-b border-slate-100 last:border-0 dark:border-slate-800">
-                  <td className="px-4 py-2"><div className="font-medium">{j.title}</div><div className="text-xs text-slate-500">{jobNo(j.number)}</div></td>
-                  <td className="px-4 py-2">{j.customer.name}</td>
-                  <td className="px-4 py-2">{j.technician?.name ?? <span className="text-slate-400">Unassigned</span>}</td>
-                  <td className="px-4 py-2"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs ${STATUS_COLOR[j.status]}`}>{STATUS_LABEL[j.status]}</span></td>
-                  <td className="px-4 py-2 text-right tabular-nums">{money(j.totalCents)}</td>
+            <tbody className="tabular-nums">
+              {rows.map((r) => (
+                <tr key={r.technicianId} className="border-b border-slate-100 last:border-0 dark:border-slate-800">
+                  <td className="px-4 py-2 font-medium">
+                    <Link href={`/reports?${new URLSearchParams({ ...keep, tech: r.technicianId })}`} className="hover:underline">{r.name}</Link>
+                  </td>
+                  <td className="px-4 py-2 text-right">{r.jobs}</td>
+                  <td className="px-4 py-2 text-right">{money(r.revenue)}</td>
+                  <td className="px-4 py-2 text-right">{money(r.parts)}</td>
+                  <td className="px-4 py-2 text-right">{money(r.revenue - r.parts)}</td>
+                  <td className="px-4 py-2 text-right">{money(Math.round(r.revenue / Math.max(1, r.jobs)))}</td>
+                  <td className="px-4 py-2 text-right">{(r.jobs / Math.max(1, r.days)).toFixed(1)}</td>
+                  <td className="px-4 py-2 text-right">{r.reviews} <span className="text-slate-400">/ {r.jobs}</span></td>
+                  <td className="px-4 py-2 text-right font-semibold">{money(r.reviews * bonus)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </div>
+
+      <div className="grid gap-5 lg:grid-cols-3">
+        <div className="card lg:col-span-2">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="font-semibold">Jobs per {group}</h2>
+            <div className="flex gap-1 text-sm">
+              {(["day", "week", "month"] as const).map((g) => (
+                <Link key={g} href={groupHref(g)} className={`rounded-md px-2.5 py-1 ${g === group ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900" : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"}`}>
+                  {g === "day" ? "Daily" : g === "week" ? "Weekly" : "Monthly"}
+                </Link>
+              ))}
+            </div>
+          </div>
+          <BarChart points={points} title={`Jobs per ${group}`} />
+        </div>
+
+        <div className="card">
+          <h2 className="mb-2 font-semibold">Parts by store</h2>
+          {sources.length === 0 ? <p className="text-sm text-slate-500">No parts in this period.</p> : (
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-slate-500"><tr><th className="py-1">Store</th><th className="py-1 text-right">Spent</th><th className="py-1 text-right">Receipts</th></tr></thead>
+              <tbody className="tabular-nums">
+                {sources.map((s) => (
+                  <tr key={s.source} className="border-t border-slate-100 dark:border-slate-800">
+                    <td className="py-1.5">{s.source} <span className="text-slate-400">×{s.count}</span></td>
+                    <td className="py-1.5 text-right">{money(s.cents)}</td>
+                    <td className={`py-1.5 text-right ${s.withReceipt < s.count ? "text-amber-700 dark:text-amber-400" : ""}`}>{s.withReceipt}/{s.count}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="font-semibold">Latest reports</h2>
+          <Link href={`/reports?${new URLSearchParams(keep)}`} className="text-sm text-brand-600 hover:underline">See all</Link>
+        </div>
+        {latest.length === 0 ? <p className="text-sm text-slate-500">Nothing yet.</p> : (
+          <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+            {latest.map((r) => (
+              <li key={r.id}>
+                <Link href={`/reports/${r.id}`} className="flex items-center justify-between gap-3 py-2 hover:underline">
+                  <span className="min-w-0 truncate">
+                    <span className="text-slate-500">{fmtDate(r.workDate, { month: "numeric", day: "numeric" })}</span> · {r.technician.name} · Job {r.jobNumber} · {[r.appliance, r.problem].filter(Boolean).join(" – ")}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2 tabular-nums">
+                    {money(r.amountCents)}
+                    {r.reviewLeft && <Star size={14} className="text-green-600" fill="currentColor" aria-label="Review left" />}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+async function TechnicianHome({ user, bonus }: { user: CurrentUser; bonus: number }) {
+  const periods = [resolvePeriod("today"), resolvePeriod("week"), resolvePeriod("month")];
+  const labels = ["Today", "This week", "This month"];
+  const totals = await Promise.all(periods.map((p) => totalsByTechnician(user, { from: p.from, to: p.to })));
+  return (
+    <div className="mx-auto max-w-2xl space-y-4">
+      <div>
+        <h1 className="text-2xl font-semibold">Hi, {user.name.split(" ")[0]}</h1>
+        <p className="text-sm text-slate-500">{fmtDate(todayStr(), { weekday: "long", month: "long", day: "numeric" })}</p>
+      </div>
+      <Link href="/reports/new" className="btn w-full py-4 text-base"><Plus size={20} /> New job report</Link>
+      {totals.map((rows, i) => {
+        const r = rows[0];
+        return (
+          <div key={labels[i]} className="card">
+            <h2 className="mb-2 font-semibold">{labels[i]}</h2>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div><p className="text-xs text-slate-500">Jobs</p><p className="text-lg font-semibold tabular-nums">{r?.jobs ?? 0}</p></div>
+              <div><p className="text-xs text-slate-500">Job total</p><p className="text-lg font-semibold tabular-nums">{money(r?.revenue ?? 0)}</p></div>
+              <div><p className="text-xs text-slate-500">Reviews · bonus</p><p className="text-lg font-semibold tabular-nums">{r?.reviews ?? 0} · {money((r?.reviews ?? 0) * bonus)}</p></div>
+            </div>
+          </div>
+        );
+      })}
+      <Link href="/reports" className="block text-center text-sm text-brand-600 hover:underline">See all my reports</Link>
+    </div>
+  );
+}
+
+function Tile({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="card">
+      <p className="text-xs text-slate-500">{label}</p>
+      <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>
     </div>
   );
 }

@@ -54,6 +54,7 @@ async function main() {
     "invoice.dueDays": 10,
     "notify.delayMinutes": 0,
     "notify.smsEnabled": false,
+    "reports.reviewBonusCents": 1000, // paid to the technician per Google review
   };
   for (const [key, value] of Object.entries(defaults)) {
     await db.insert(s.settings).values({ key, value }).onConflictDoNothing();

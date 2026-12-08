@@ -1,7 +1,7 @@
 // Appliance Repair CRM – database schema (spec section 5)
 // Money is stored in cents (integer) to avoid rounding errors.
 import {
-  pgTable, pgEnum, text, integer, boolean, timestamp, doublePrecision, jsonb, serial, index,
+  pgTable, pgEnum, text, integer, boolean, timestamp, doublePrecision, jsonb, serial, index, date, customType,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
@@ -201,6 +201,46 @@ export const auditLogs = pgTable("audit_logs", {
   createdAt: createdAt(),
 }, (t) => [index("audit_logs_created_idx").on(t.createdAt), index("audit_logs_action_ip_idx").on(t.action, t.ipAddress)]);
 
+// ---------- Technician job reports (the simple report system technicians fill in) ----------
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+
+// Receipt photos, kept in their own table so report lists stay fast
+export const receipts = pgTable("receipts", {
+  id: id(),
+  uploadedById: text("uploaded_by_id").notNull().references(() => users.id),
+  mimeType: text("mime_type").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  data: bytea("data").notNull(),
+  createdAt: createdAt(),
+});
+
+export const jobReports = pgTable("job_reports", {
+  id: id(),
+  technicianId: text("technician_id").notNull().references(() => users.id),
+  workDate: date("work_date").notNull(), // the day the job was done (YYYY-MM-DD)
+  jobNumber: text("job_number").notNull(),
+  appliance: text("appliance"), // Refrigerator, Dryer…
+  problem: text("problem"), // "not cooling"
+  workDone: text("work_done"), // what the technician did
+  amountCents: integer("amount_cents").notNull().default(0), // what the customer paid for the job
+  paymentMethod: paymentMethodEnum("payment_method"),
+  reviewLeft: boolean("review_left").notNull().default(false), // customer left a Google review
+  notes: text("notes"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index("job_reports_tech_date_idx").on(t.technicianId, t.workDate), index("job_reports_date_idx").on(t.workDate)]);
+
+export const reportParts = pgTable("report_parts", {
+  id: id(),
+  reportId: text("report_id").notNull().references(() => jobReports.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  costCents: integer("cost_cents").notNull().default(0),
+  source: text("source").notNull(), // eBay, Marcone, V&V Appliance Parts, Amazon, Parts Dr, Other
+  sourceOther: text("source_other"), // filled when source is "Other"
+  receiptId: text("receipt_id").references(() => receipts.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+}, (t) => [index("report_parts_report_idx").on(t.reportId)]);
+
 // ---------- Relations (for db.query.* with `with:`) ----------
 export const usersRelations = relations(users, ({ many }) => ({
   sessions: many(sessions),
@@ -225,6 +265,14 @@ export const jobStatusHistoryRelations = relations(jobStatusHistory, ({ one }) =
 }));
 export const invoicesRelations = relations(invoices, ({ one }) => ({
   job: one(jobs, { fields: [invoices.jobId], references: [jobs.id] }),
+}));
+
+export const jobReportsRelations = relations(jobReports, ({ one, many }) => ({
+  technician: one(users, { fields: [jobReports.technicianId], references: [users.id] }),
+  parts: many(reportParts),
+}));
+export const reportPartsRelations = relations(reportParts, ({ one }) => ({
+  report: one(jobReports, { fields: [reportParts.reportId], references: [jobReports.id] }),
 }));
 
 export type User = typeof users.$inferSelect;
