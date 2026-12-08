@@ -33,14 +33,22 @@ export async function saveReport(_prev: SaveState, formData: FormData): Promise<
   const paymentRaw = String(formData.get("paymentMethod") ?? "");
   const paymentMethod = (PAYMENT_METHODS as readonly string[]).includes(paymentRaw) ? (paymentRaw as (typeof PAYMENT_METHODS)[number]) : null;
   const review = String(formData.get("reviewLeft") ?? "");
+  const filled = (k: string) => String(formData.get(k) ?? "").trim() !== "";
+  // Every field is required (only Notes is optional)
   if (!isDateStr(workDate)) fieldErrors.workDate = "Pick the date";
   if (!jobNumber) fieldErrors.jobNumber = "Enter the job number";
-  if (amountCents === null) fieldErrors.amount = "Enter a number, like 250 or 249.99";
+  if (!filled("appliance")) fieldErrors.appliance = "Choose the appliance";
+  if (!filled("problem")) fieldErrors.problem = "Write the problem";
+  if (!filled("workDone")) fieldErrors.workDone = "Write what you did";
+  if (!filled("amount") || amountCents === null) fieldErrors.amount = "Enter the job cost, like 250 or 249.99";
+  if (!paymentMethod) fieldErrors.paymentMethod = "Choose how the customer paid";
   if (review !== "yes" && review !== "no") fieldErrors.reviewLeft = "Did the customer leave a Google review?";
 
-  const partRows = parts.data.map((p) => ({ ...p, costCents: parseMoney(p.cost) }));
-  if (partRows.some((p) => p.costCents === null)) fieldErrors.parts = "Part cost must be a number, like 34 or 21.50";
-  if (partRows.some((p) => p.source === "Other" && !p.sourceOther)) fieldErrors.parts = "Write where you bought the part";
+  const partRows = parts.data.map((p) => ({ ...p, costCents: p.cost.trim() === "" ? null : parseMoney(p.cost) }));
+  if (partRows.some((p) => p.costCents === null)) fieldErrors.parts = "Enter the cost of every part, like 34 or 21.50";
+  else if (partRows.some((p) => p.source === "Other" && !p.sourceOther)) fieldErrors.parts = "Write where you bought the part";
+  // Technicians must attach a receipt for every part; office staff entering old reports may skip it
+  else if (user.role === "TECHNICIAN" && partRows.some((p) => !p.receiptId)) fieldErrors.parts = "Add a receipt photo for every part";
   if (Object.keys(fieldErrors).length) return { error: "Please fix the highlighted fields.", fieldErrors };
 
   // Who the report belongs to: technicians always themselves; office can pick

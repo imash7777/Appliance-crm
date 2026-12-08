@@ -60,6 +60,7 @@ export function ReportForm({
   initial: ReportDraft;
   technicians?: { id: string; name: string }[]; // shown to office staff only
 }) {
+  const requireReceipts = !technicians; // technicians must photograph every receipt
   const [state, action, pending] = useActionState<SaveState, FormData>(saveReport, {});
   const [parts, setParts] = useState<PartDraft[]>(initial.parts);
   const [amount, setAmount] = useState(initial.amount);
@@ -67,6 +68,7 @@ export function ReportForm({
   const [payment, setPayment] = useState(initial.paymentMethod);
   const [uploading, setUploading] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [missing, setMissing] = useState<string[]>([]);
   const fe = state.fieldErrors ?? {};
 
   const amountCents = parseMoney(amount) ?? 0;
@@ -102,6 +104,13 @@ export function ReportForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
+        // Things the browser can't check by itself: the tap-to-choose buttons and receipt photos
+        const miss: string[] = [];
+        if (!payment) miss.push("paymentMethod");
+        if (!review) miss.push("reviewLeft");
+        if (requireReceipts) for (const p of parts) if (!p.receiptId) miss.push("receipt:" + p.key);
+        setMissing(miss);
+        if (miss.length) return;
         const fd = new FormData(e.currentTarget);
         startTransition(() => action(fd));
       }}
@@ -139,19 +148,22 @@ export function ReportForm({
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="appliance" className={label}>Appliance</label>
-            <select id="appliance" name="appliance" defaultValue={initial.appliance} className="input">
+            <select id="appliance" name="appliance" required defaultValue={initial.appliance} className="input">
               <option value="">Choose…</option>
               {APPLIANCES.map((a) => <option key={a}>{a}</option>)}
             </select>
+            {err("appliance")}
           </div>
           <div>
             <label htmlFor="problem" className={label}>Problem</label>
-            <input id="problem" name="problem" placeholder="Not cooling" defaultValue={initial.problem} className="input" />
+            <input id="problem" name="problem" required placeholder="Not cooling" defaultValue={initial.problem} className="input" />
+            {err("problem")}
           </div>
         </div>
         <div>
           <label htmlFor="workDone" className={label}>Work done</label>
-          <textarea id="workDone" name="workDone" rows={3} placeholder="Replaced evaporator fan motor, tested cooling" defaultValue={initial.workDone} className="input" />
+          <textarea id="workDone" name="workDone" required rows={3} placeholder="Replaced evaporator fan motor, tested cooling" defaultValue={initial.workDone} className="input" />
+          {err("workDone")}
         </div>
       </div>
 
@@ -175,6 +187,7 @@ export function ReportForm({
               </button>
             ))}
           </div>
+          {!payment && (missing.includes("paymentMethod") ? <p className="mt-1 text-xs text-red-600">Choose how the customer paid</p> : err("paymentMethod"))}
         </div>
       </div>
 
@@ -200,7 +213,7 @@ export function ReportForm({
                 <label className={label}>Cost</label>
                 <div className="relative">
                   <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">$</span>
-                  <input value={p.cost} onChange={(e) => update(p.key, { cost: e.target.value })} inputMode="decimal" placeholder="34" className="input pl-7" />
+                  <input value={p.cost} onChange={(e) => update(p.key, { cost: e.target.value })} inputMode="decimal" placeholder="34" required className="input pl-7" />
                 </div>
               </div>
             </div>
@@ -215,7 +228,7 @@ export function ReportForm({
                 ))}
               </div>
               {p.source === "Other" && (
-                <input value={p.sourceOther} onChange={(e) => update(p.key, { sourceOther: e.target.value })} placeholder="Store name" className="input mt-2" />
+                <input value={p.sourceOther} onChange={(e) => update(p.key, { sourceOther: e.target.value })} placeholder="Store name" required className="input mt-2" />
               )}
             </div>
             <div className="flex items-center gap-3">
@@ -224,6 +237,9 @@ export function ReportForm({
                 {p.receiptId ? "Change receipt" : "Receipt photo"}
                 <input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => upload(p.key, e.target.files?.[0])} />
               </label>
+              {!p.receiptId && requireReceipts && missing.includes("receipt:" + p.key) && (
+                <span className="text-xs text-red-600">Receipt photo is required</span>
+              )}
               {p.receiptId && (
                 <a href={`/api/receipts/${p.receiptId}`} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm text-brand-600 underline">
                   {p.receiptType === "application/pdf" ? <FileText size={16} /> : (
@@ -255,9 +271,9 @@ export function ReportForm({
             No review
           </button>
         </div>
-        {!review && err("reviewLeft")}
+        {!review && (missing.includes("reviewLeft") ? <p className="mt-1 text-xs text-red-600">Did the customer leave a Google review?</p> : err("reviewLeft"))}
         <div>
-          <label htmlFor="notes" className={label}>Notes (optional)</label>
+          <label htmlFor="notes" className={label}>Notes (optional – the only field you can skip)</label>
           <textarea id="notes" name="notes" rows={2} defaultValue={initial.notes} className="input" />
         </div>
       </div>
@@ -268,7 +284,8 @@ export function ReportForm({
           <div><p className="text-slate-500">Parts</p><p className="font-semibold tabular-nums">{money(partsCents)}</p></div>
           <div><p className="text-slate-500">Net</p><p className="font-semibold tabular-nums">{money(amountCents - partsCents)}</p></div>
         </div>
-        {state.error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{state.error}</p>}
+        {missing.length > 0 && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">Please fill in everything marked in red.</p>}
+        {state.error && missing.length === 0 && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{state.error}</p>}
         <button type="submit" disabled={pending || !!uploading} className="btn w-full py-3 text-base">
           {pending ? "Saving…" : initial.id ? "Save changes" : "Submit report"}
         </button>
