@@ -255,7 +255,7 @@ export function ReportForm({
             No review
           </button>
         </div>
-        {err("reviewLeft")}
+        {!review && err("reviewLeft")}
         <div>
           <label htmlFor="notes" className={label}>Notes (optional)</label>
           <textarea id="notes" name="notes" rows={2} defaultValue={initial.notes} className="input" />

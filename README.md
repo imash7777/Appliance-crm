@@ -4,8 +4,17 @@ Admin system for an appliance repair company: jobs, customers, price list, invoi
 calendar, map, notifications and user accounts for admins, call center staff and technicians.
 Built from the spec "Appliance Repair CRM: full build spec for Claude Code".
 
-**Status: build step 1 of 9 done** – project setup, database, login, roles, sidebar layout,
-and a live dashboard. Other screens show which step builds them.
+**Status:** login, roles and the **technician job report system** are live:
+
+- Technicians (phone-friendly): New job report – date, job #, appliance, problem, work done, job cost,
+  payment method, parts (cost, where bought: eBay / Marcone / V&V Appliance Parts / Amazon / Parts Dr / Other,
+  receipt photo or PDF), Google review yes/no. "My reports" with today / week / month totals.
+- Admin dashboard: any period (today, week, month, custom), per-technician jobs, job total, parts, after parts,
+  average per job, jobs per day worked, reviews and review bonus ($10 each, changeable in Settings),
+  jobs per day / week / month chart, parts spend by store with receipt count, CSV export.
+- Team page: add technicians, reset passwords, deactivate.
+
+The full CRM screens (jobs, customers, invoices, calendar, map…) are hidden from the menu until built.
 
 ## What's inside
 
