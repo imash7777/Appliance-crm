@@ -58,9 +58,14 @@ export function Shell({ user, nav, children }: { user: ShellUser; nav: NavItem[]
 
   const sidebar = (compact: boolean) => (
     <div className="flex h-full flex-col bg-slate-900 text-slate-300">
-      <div className="flex h-14 items-center gap-2 px-4">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-white">🔧</span>
-        {!compact && <span className="truncate font-semibold text-white">Appliance CRM</span>}
+      <div className="flex h-16 items-center px-3">
+        {compact ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src="/shield.png" alt="Iron Crest" className="mx-auto h-9 w-9 rounded-lg bg-white p-0.5" />
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src="/logo.png" alt="Iron Crest Appliance Repair" className="h-12 w-auto rounded-lg bg-white px-2 py-1" />
+        )}
       </div>
       <nav className="flex-1 overflow-y-auto px-2 py-2">
         {SECTIONS.map((section) => {

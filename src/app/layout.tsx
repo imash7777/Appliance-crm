@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Appliance CRM", template: "%s · Appliance CRM" },
+  title: { default: "Iron Crest CRM", template: "%s · Iron Crest CRM" },
   robots: { index: false, follow: false }, // private admin app
 };
 

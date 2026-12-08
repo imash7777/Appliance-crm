@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { Plus, Star } from "lucide-react";
+import { Plus, Star, Trophy } from "lucide-react";
 import { requirePage, type CurrentUser } from "@/lib/auth";
 import { ROLE_LABEL } from "@/lib/permissions";
-import { listReports, partsBySource, seriesBy, technicianOptions, totalsByTechnician } from "@/lib/report-data";
-import { buckets, DEFAULT_REVIEW_BONUS_CENTS, fmtDate, resolvePeriod, todayStr } from "@/lib/reports";
+import { listReports, partsBySource, paymentsByTechnician, seriesBy, technicianOptions, totalsByTechnician } from "@/lib/report-data";
+import { buckets, DEFAULT_REVIEW_BONUS_CENTS, fmtDate, PAYMENT_LABEL, PAYMENT_METHODS, resolvePeriod, todayStr } from "@/lib/reports";
 import { getSetting } from "@/lib/settings";
 import { money } from "@/lib/format";
 import { PeriodFilter } from "@/components/period-filter";
@@ -25,13 +25,27 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
   const autoGroup = days <= 31 ? "day" : days <= 120 ? "week" : "month";
   const group = (["day", "week", "month"].includes(str("group") ?? "") ? str("group") : autoGroup) as "day" | "week" | "month";
 
-  const [techs, rows, series, sources, latest] = await Promise.all([
+  const week = resolvePeriod("week"), month = resolvePeriod("month");
+  const [techs, rows, series, sources, latest, payments, weekRows, monthRows] = await Promise.all([
     technicianOptions(),
     totalsByTechnician(user, f),
     seriesBy(user, f, group),
     partsBySource(user, f),
     listReports(user, f, 6),
+    paymentsByTechnician(user, f),
+    totalsByTechnician(user, { from: week.from, to: week.to }),
+    totalsByTechnician(user, { from: month.from, to: month.to }),
   ]);
+
+  // Payment methods: one row per technician, one column per method
+  const methods = [...PAYMENT_METHODS, null] as const;
+  const methodLabel = (m: (typeof methods)[number]) => (m ? PAYMENT_LABEL[m] : "Not set");
+  const payTechs = [...new Map(payments.map((p) => [p.technicianId, p.name])).entries()];
+  const cellOf = (techId: string | null, m: (typeof methods)[number]) => {
+    const list = payments.filter((p) => (techId === null || p.technicianId === techId) && p.method === m);
+    return { jobs: list.reduce((s, p) => s + p.jobs, 0), cents: list.reduce((s, p) => s + p.cents, 0) };
+  };
+  const usedMethods = methods.filter((m) => cellOf(null, m).jobs > 0);
 
   const sum = (k: "jobs" | "revenue" | "parts" | "reviews") => rows.reduce((s, r) => s + r[k], 0);
   const jobs = sum("jobs"), revenue = sum("revenue"), parts = sum("parts"), reviews = sum("reviews");
@@ -71,6 +85,11 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
         <Tile label={`Review bonus (${money(bonus)} each)`} value={money(reviews * bonus)} />
       </div>
 
+      <div className="grid gap-3 md:grid-cols-2">
+        <Leaders title={`This week · ${fmtDate(week.from, { month: "short", day: "numeric" })} – ${fmtDate(week.to, { month: "short", day: "numeric" })}`} rows={weekRows} />
+        <Leaders title={`This month · ${fmtDate(month.from, { month: "long" })}`} rows={monthRows} />
+      </div>
+
       <div className="card overflow-x-auto p-0">
         <h2 className="p-4 pb-2 font-semibold">By technician</h2>
         {rows.length === 0 ? <p className="px-4 pb-4 text-sm text-slate-500">No reports in this period.</p> : (
@@ -105,6 +124,44 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
                 </tr>
               ))}
             </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="card overflow-x-auto p-0">
+        <h2 className="p-4 pb-2 font-semibold">How customers paid</h2>
+        {usedMethods.length === 0 ? <p className="px-4 pb-4 text-sm text-slate-500">No reports in this period.</p> : (
+          <table className="w-full text-sm tabular-nums">
+            <thead className="text-left text-xs text-slate-500">
+              <tr className="border-b border-slate-200 dark:border-slate-800">
+                <th className="px-4 py-2">Technician</th>
+                {usedMethods.map((m) => <th key={m ?? "none"} className="px-4 py-2 text-right">{methodLabel(m)}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {payTechs.map(([id, name]) => (
+                <tr key={id} className="border-b border-slate-100 dark:border-slate-800">
+                  <td className="px-4 py-2 font-medium">{name}</td>
+                  {usedMethods.map((m) => {
+                    const c = cellOf(id, m);
+                    return (
+                      <td key={m ?? "none"} className="px-4 py-2 text-right">
+                        {c.jobs ? <>{money(c.cents)} <span className="text-xs text-slate-400">×{c.jobs}</span></> : <span className="text-slate-300 dark:text-slate-700">—</span>}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="font-semibold">
+              <tr>
+                <td className="px-4 py-2">Total</td>
+                {usedMethods.map((m) => {
+                  const c = cellOf(null, m);
+                  return <td key={m ?? "none"} className="px-4 py-2 text-right">{money(c.cents)} <span className="text-xs font-normal text-slate-400">×{c.jobs}</span></td>;
+                })}
+              </tr>
+            </tfoot>
           </table>
         )}
       </div>
@@ -157,6 +214,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
                     <span className="text-slate-500">{fmtDate(r.workDate, { month: "numeric", day: "numeric" })}</span> · {r.technician.name} · Job {r.jobNumber} · {[r.appliance, r.problem].filter(Boolean).join(" – ")}
                   </span>
                   <span className="flex shrink-0 items-center gap-2 tabular-nums">
+                    {r.paymentMethod && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">{PAYMENT_LABEL[r.paymentMethod]}</span>}
                     {money(r.amountCents)}
                     {r.reviewLeft && <Star size={14} className="text-green-600" fill="currentColor" aria-label="Review left" />}
                   </span>
@@ -195,6 +253,36 @@ async function TechnicianHome({ user, bonus }: { user: CurrentUser; bonus: numbe
         );
       })}
       <Link href="/reports" className="block text-center text-sm text-brand-600 hover:underline">See all my reports</Link>
+    </div>
+  );
+}
+
+type LeaderRow = { name: string; jobs: number; revenue: number };
+
+/** Who did the most jobs and who brought in the most money. Ties are shown together. */
+function Leaders({ title, rows }: { title: string; rows: LeaderRow[] }) {
+  const top = (k: "jobs" | "revenue") => {
+    const max = Math.max(0, ...rows.map((r) => r[k]));
+    return { max, names: rows.filter((r) => r[k] === max && max > 0).map((r) => r.name) };
+  };
+  const jobs = top("jobs"), money$ = top("revenue");
+  return (
+    <div className="card">
+      <h2 className="mb-3 flex items-center gap-2 font-semibold"><Trophy size={18} className="text-amber-500" /> Winners · {title}</h2>
+      {rows.length === 0 ? <p className="text-sm text-slate-500">No reports yet.</p> : (
+        <div className="grid grid-cols-2 gap-3">
+          <div className="rounded-lg bg-amber-50 p-3 dark:bg-amber-950/40">
+            <p className="text-xs text-slate-500">Most jobs</p>
+            <p className="mt-1 font-semibold">{jobs.names.join(" & ")}</p>
+            <p className="text-sm tabular-nums text-slate-600 dark:text-slate-300">{jobs.max} job{jobs.max === 1 ? "" : "s"}</p>
+          </div>
+          <div className="rounded-lg bg-amber-50 p-3 dark:bg-amber-950/40">
+            <p className="text-xs text-slate-500">Most money</p>
+            <p className="mt-1 font-semibold">{money$.names.join(" & ")}</p>
+            <p className="text-sm tabular-nums text-slate-600 dark:text-slate-300">{money(money$.max)}</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

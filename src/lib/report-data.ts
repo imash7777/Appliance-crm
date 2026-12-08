@@ -110,3 +110,19 @@ export async function receiptTypes(ids: string[]) {
   const rows = await db.select({ id: t.receipts.id, mimeType: t.receipts.mimeType }).from(t.receipts).where(inArray(t.receipts.id, ids));
   return new Map(rows.map((r) => [r.id, r.mimeType]));
 }
+
+/** Jobs and money per technician per payment method (Cash, Card, Zelle, Check, Other, not set) */
+export async function paymentsByTechnician(user: CurrentUser, f: ReportFilter) {
+  return db
+    .select({
+      technicianId: t.jobReports.technicianId,
+      name: t.users.name,
+      method: t.jobReports.paymentMethod,
+      jobs: sql<number>`count(*)::int`,
+      cents: sql<number>`coalesce(sum(${t.jobReports.amountCents}),0)::int`,
+    })
+    .from(t.jobReports)
+    .innerJoin(t.users, eq(t.jobReports.technicianId, t.users.id))
+    .where(where(user, f))
+    .groupBy(t.jobReports.technicianId, t.users.name, t.jobReports.paymentMethod);
+}
