@@ -1,17 +1,17 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   LayoutDashboard, Wrench, Tags, Users, Receipt, CalendarDays, MapPin, Mail, Image as ImageIcon,
-  MonitorSmartphone, HardHat, Settings, ClipboardList, Wallet, Bell, Moon, Sun, Menu, LogOut, PanelLeftClose, PanelLeftOpen, X,
+  MonitorSmartphone, HardHat, Settings, ClipboardList, Wallet, MessageCircle, Bell, Moon, Sun, Menu, LogOut, PanelLeftClose, PanelLeftOpen, X,
 } from "lucide-react";
 import type { NavItem, Section } from "@/lib/permissions";
 import { logout } from "@/app/login/actions";
 
 const ICONS = {
   LayoutDashboard, Wrench, Tags, Users, Receipt, CalendarDays, MapPin, Mail, Image: ImageIcon,
-  MonitorSmartphone, HardHat, Settings, ClipboardList, Wallet,
+  MonitorSmartphone, HardHat, Settings, ClipboardList, Wallet, MessageCircle,
 } as const;
 const SECTIONS: Section[] = ["Overview", "Commerce", "Apps", "System"];
 
@@ -33,6 +33,21 @@ export function Shell({ user, nav, children }: { user: ShellUser; nav: NavItem[]
   const collapsed = collapsedChoice ?? savedCollapsed;
 
   const [mobileOpen, setMobileOpen] = useState(false); // phone drawer
+  const [unread, setUnread] = useState(0); // unread chat messages
+
+  // Check for unread chat messages every 20 seconds
+  useEffect(() => {
+    let alive = true;
+    const check = async () => {
+      try {
+        const res = await fetch("/api/chat/unread", { cache: "no-store" });
+        if (res.ok && alive) setUnread((await res.json()).total ?? 0);
+      } catch {}
+    };
+    check();
+    const id = setInterval(check, 20000);
+    return () => { alive = false; clearInterval(id); };
+  }, [pathname]);
   const [menuOpen, setMenuOpen] = useState(false);
   // Close the drawer and user menu after navigating
   const [lastPath, setLastPath] = useState(pathname);
@@ -84,8 +99,12 @@ export function Shell({ user, nav, children }: { user: ShellUser; nav: NavItem[]
                     title={compact ? item.label : undefined}
                     className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm ${active ? "bg-brand-600 text-white" : "hover:bg-slate-800 hover:text-white"} ${compact ? "justify-center" : ""}`}
                   >
-                    <Icon size={18} className="shrink-0" />
-                    {!compact && <span className="truncate">{item.label}</span>}
+                    <span className="relative shrink-0">
+                      <Icon size={18} />
+                      {item.href === "/chat" && unread > 0 && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-slate-900" />}
+                    </span>
+                    {!compact && <span className="flex-1 truncate">{item.label}</span>}
+                    {!compact && item.href === "/chat" && unread > 0 && <span className="rounded-full bg-red-500 px-1.5 text-xs font-semibold text-white">{unread}</span>}
                   </Link>
                 );
               })}
@@ -141,10 +160,10 @@ export function Shell({ user, nav, children }: { user: ShellUser; nav: NavItem[]
           <button onClick={toggleDark} className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Toggle dark mode">
             {dark ? <Sun size={20} /> : <Moon size={20} />}
           </button>
-          <button className="relative rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Notifications">
+          <Link href="/chat" className="relative rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label={unread ? `${unread} unread messages` : "Messages"}>
             <Bell size={20} />
-            {/* Unread dot – wired to real notifications in step 8 */}
-          </button>
+            {unread > 0 && <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white dark:ring-slate-900" />}
+          </Link>
           <div className="relative">
             <button onClick={() => setMenuOpen((o) => !o)} className="flex items-center gap-2 rounded-lg p-1 hover:bg-slate-100 dark:hover:bg-slate-800">
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-600 text-xs font-semibold text-white">{initials}</span>

@@ -1,7 +1,7 @@
 // Appliance Repair CRM – database schema (spec section 5)
 // Money is stored in cents (integer) to avoid rounding errors.
 import {
-  pgTable, pgEnum, text, integer, boolean, timestamp, doublePrecision, jsonb, serial, index, date, customType,
+  pgTable, pgEnum, text, integer, boolean, timestamp, doublePrecision, jsonb, serial, index, date, customType, uniqueIndex, primaryKey,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
@@ -243,6 +243,48 @@ export const reportParts = pgTable("report_parts", {
   receiptUrl: text("receipt_url"), // link to the online order / receipt (eBay, Marcone, Amazon…)
   createdAt: createdAt(),
 }, (t) => [index("report_parts_report_idx").on(t.reportId)]);
+
+// ---------- Team chat ----------
+export const chatRoomKindEnum = pgEnum("chat_room_kind", ["TEAM", "DIRECT"]);
+
+// TEAM = the whole-company room. DIRECT = a private chat between two people (userA < userB).
+export const chatRooms = pgTable("chat_rooms", {
+  id: id(),
+  kind: chatRoomKindEnum("kind").notNull(),
+  name: text("name"),
+  userAId: text("user_a_id").references(() => users.id),
+  userBId: text("user_b_id").references(() => users.id),
+  lastMessageAt: timestamp("last_message_at", { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("chat_rooms_pair_idx").on(t.userAId, t.userBId)]);
+
+// Photos sent in chat
+export const chatAttachments = pgTable("chat_attachments", {
+  id: id(),
+  roomId: text("room_id").notNull().references(() => chatRooms.id),
+  uploadedById: text("uploaded_by_id").notNull().references(() => users.id),
+  mimeType: text("mime_type").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  data: bytea("data").notNull(),
+  createdAt: createdAt(),
+});
+
+// Messages are never deleted, so there is always a full record
+export const chatMessages = pgTable("chat_messages", {
+  id: id(),
+  roomId: text("room_id").notNull().references(() => chatRooms.id),
+  senderId: text("sender_id").notNull().references(() => users.id),
+  body: text("body").notNull().default(""),
+  attachmentId: text("attachment_id").references(() => chatAttachments.id),
+  createdAt: createdAt(),
+}, (t) => [index("chat_messages_room_idx").on(t.roomId, t.createdAt), index("chat_messages_created_idx").on(t.createdAt)]);
+
+// When each person last read each room (for unread dots)
+export const chatReads = pgTable("chat_reads", {
+  roomId: text("room_id").notNull().references(() => chatRooms.id),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  lastReadAt: timestamp("last_read_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.roomId, t.userId] })]);
 
 // ---------- Relations (for db.query.* with `with:`) ----------
 export const usersRelations = relations(users, ({ many }) => ({
