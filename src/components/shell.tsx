@@ -4,14 +4,14 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   LayoutDashboard, Wrench, Tags, Users, Receipt, CalendarDays, MapPin, Mail, Image as ImageIcon,
-  MonitorSmartphone, HardHat, Settings, ClipboardList, Wallet, MessageCircle, Bell, Moon, Sun, Menu, LogOut, PanelLeftClose, PanelLeftOpen, X,
+  MonitorSmartphone, HardHat, Settings, ClipboardList, Wallet, MessageCircle, Star, Bell, Moon, Sun, Menu, LogOut, PanelLeftClose, PanelLeftOpen, X,
 } from "lucide-react";
 import type { NavItem, Section } from "@/lib/permissions";
 import { logout } from "@/app/login/actions";
 
 const ICONS = {
   LayoutDashboard, Wrench, Tags, Users, Receipt, CalendarDays, MapPin, Mail, Image: ImageIcon,
-  MonitorSmartphone, HardHat, Settings, ClipboardList, Wallet, MessageCircle,
+  MonitorSmartphone, HardHat, Settings, ClipboardList, Wallet, MessageCircle, Star,
 } as const;
 const SECTIONS: Section[] = ["Overview", "Commerce", "Apps", "System"];
 

@@ -22,6 +22,7 @@ export const NAV: NavItem[] = [
   { href: "/reports", label: "Job reports", icon: "ClipboardList", section: "Overview", roles: ALL, step: 1, built: true },
   { href: "/chat", label: "Chat", icon: "MessageCircle", section: "Overview", roles: ALL, step: 1, built: true },
   { href: "/chat/search", label: "Search chats", icon: "Search", section: "Overview", roles: ADMIN, step: 1 },
+  { href: "/reviews", label: "Google reviews", icon: "Star", section: "Overview", roles: OFFICE, step: 1, built: true },
   { href: "/payroll", label: "Payroll", icon: "Wallet", section: "Overview", roles: ADMIN, step: 1, built: true },
   { href: "/jobs", label: "Jobs", icon: "Wrench", section: "Commerce", roles: ALL, step: 3 },
   { href: "/services", label: "Repair Services", icon: "Tags", section: "Commerce", roles: OFFICE, step: 2 },

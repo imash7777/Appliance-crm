@@ -286,6 +286,30 @@ export const chatReads = pgTable("chat_reads", {
   lastReadAt: timestamp("last_read_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.roomId, t.userId] })]);
 
+// ---------- Google reviews ----------
+// MANUAL = pasted in by staff. GOOGLE = loaded from Google Business Profile (after API approval).
+export const reviewSourceEnum = pgEnum("review_source", ["MANUAL", "GOOGLE"]);
+export const reviewReplyStatusEnum = pgEnum("review_reply_status", ["NEEDS_REPLY", "REPLIED_MANUALLY", "POSTED_TO_GOOGLE"]);
+
+export const googleReviews = pgTable("google_reviews", {
+  id: id(),
+  source: reviewSourceEnum("source").notNull().default("MANUAL"),
+  googleReviewName: text("google_review_name").unique(), // accounts/*/locations/*/reviews/* when synced
+  reviewerName: text("reviewer_name").notNull(),
+  rating: integer("rating").notNull(), // 1–5 stars
+  comment: text("comment").notNull().default(""),
+  reviewDate: date("review_date").notNull(),
+  technicianId: text("technician_id").references(() => users.id), // who did the job, if known
+  aiSuggestions: jsonb("ai_suggestions"), // last suggestions shown, kept for the record
+  replyText: text("reply_text"),
+  replyStatus: reviewReplyStatusEnum("reply_status").notNull().default("NEEDS_REPLY"),
+  repliedById: text("replied_by_id").references(() => users.id),
+  repliedAt: timestamp("replied_at", { withTimezone: true }),
+  createdById: text("created_by_id").references(() => users.id),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index("google_reviews_status_idx").on(t.replyStatus, t.reviewDate)]);
+
 // ---------- Relations (for db.query.* with `with:`) ----------
 export const usersRelations = relations(users, ({ many }) => ({
   sessions: many(sessions),
@@ -318,6 +342,11 @@ export const jobReportsRelations = relations(jobReports, ({ one, many }) => ({
 }));
 export const reportPartsRelations = relations(reportParts, ({ one }) => ({
   report: one(jobReports, { fields: [reportParts.reportId], references: [jobReports.id] }),
+}));
+
+export const googleReviewsRelations = relations(googleReviews, ({ one }) => ({
+  technician: one(users, { fields: [googleReviews.technicianId], references: [users.id], relationName: "reviewTechnician" }),
+  repliedBy: one(users, { fields: [googleReviews.repliedById], references: [users.id], relationName: "reviewRepliedBy" }),
 }));
 
 export type User = typeof users.$inferSelect;
