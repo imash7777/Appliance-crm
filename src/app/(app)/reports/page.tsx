@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Camera, Download, FileText, Plus, Star } from "lucide-react";
+import { Camera, Download, FileText, Link2, Plus, Star } from "lucide-react";
 import { requirePage } from "@/lib/auth";
 import { listReports, technicianOptions } from "@/lib/report-data";
 import { fmtDate, resolvePeriod, sourceLabel, PAYMENT_LABEL } from "@/lib/reports";
@@ -71,6 +71,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
                         <span key={p.id} className="inline-flex items-center gap-1">
                           {p.receiptId ? <Camera size={12} className="text-green-600" /> : <FileText size={12} className="text-slate-300" />}
                           {p.name} {money(p.costCents)} ({sourceLabel(p.source, p.sourceOther)})
+                          {p.receiptUrl && <Link2 size={12} className="text-green-600" aria-label="Receipt link" />}
                         </span>
                       ))}
                     </p>

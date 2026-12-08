@@ -2,7 +2,7 @@
 import { startTransition, useActionState, useState } from "react";
 import { Camera, FileText, Plus, Trash2, Loader2 } from "lucide-react";
 import { saveReport, type SaveState } from "./actions";
-import { APPLIANCES, PART_SOURCES, PAYMENT_LABEL, PAYMENT_METHODS, parseMoney } from "@/lib/reports";
+import { APPLIANCES, isHttpUrl, PART_SOURCES, PAYMENT_LABEL, PAYMENT_METHODS, parseMoney, RECEIPT_REQUIRED_OVER_CENTS } from "@/lib/reports";
 
 export type PartDraft = {
   key: string;
@@ -12,6 +12,7 @@ export type PartDraft = {
   sourceOther: string;
   receiptId: string | null;
   receiptType: string | null;
+  receiptUrl: string;
 };
 
 export type ReportDraft = {
@@ -31,7 +32,7 @@ export type ReportDraft = {
 
 const newPart = (): PartDraft => ({
   key: Math.random().toString(36).slice(2),
-  name: "", cost: "", source: "eBay", sourceOther: "", receiptId: null, receiptType: null,
+  name: "", cost: "", source: "eBay", sourceOther: "", receiptId: null, receiptType: null, receiptUrl: "",
 });
 
 const money = (cents: number) => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -60,7 +61,9 @@ export function ReportForm({
   initial: ReportDraft;
   technicians?: { id: string; name: string }[]; // shown to office staff only
 }) {
-  const requireReceipts = !technicians; // technicians must photograph every receipt
+  // Technicians: a part over $50 needs a receipt photo AND a receipt link
+  const requireReceipts = !technicians;
+  const needsReceipt = (p: PartDraft) => requireReceipts && (parseMoney(p.cost) ?? 0) > RECEIPT_REQUIRED_OVER_CENTS;
   const [state, action, pending] = useActionState<SaveState, FormData>(saveReport, {});
   const [parts, setParts] = useState<PartDraft[]>(initial.parts);
   const [amount, setAmount] = useState(initial.amount);
@@ -108,7 +111,10 @@ export function ReportForm({
         const miss: string[] = [];
         if (!payment) miss.push("paymentMethod");
         if (!review) miss.push("reviewLeft");
-        if (requireReceipts) for (const p of parts) if (!p.receiptId) miss.push("receipt:" + p.key);
+        for (const p of parts) {
+          if (needsReceipt(p) && !p.receiptId) miss.push("receipt:" + p.key);
+          if ((needsReceipt(p) && !p.receiptUrl.trim()) || (p.receiptUrl.trim() && !isHttpUrl(p.receiptUrl.trim()))) miss.push("link:" + p.key);
+        }
         setMissing(miss);
         if (miss.length) return;
         const fd = new FormData(e.currentTarget);
@@ -117,7 +123,7 @@ export function ReportForm({
       className="space-y-4"
     >
       {initial.id && <input type="hidden" name="id" value={initial.id} />}
-      <input type="hidden" name="parts" value={JSON.stringify(parts.map((p) => ({ name: p.name, cost: p.cost, source: p.source, sourceOther: p.sourceOther, receiptId: p.receiptId })))} />
+      <input type="hidden" name="parts" value={JSON.stringify(parts.map((p) => ({ name: p.name, cost: p.cost, source: p.source, sourceOther: p.sourceOther, receiptId: p.receiptId, receiptUrl: p.receiptUrl.trim() })))} />
       <input type="hidden" name="reviewLeft" value={review} />
       <input type="hidden" name="paymentMethod" value={payment} />
 
@@ -237,7 +243,7 @@ export function ReportForm({
                 {p.receiptId ? "Change receipt" : "Receipt photo"}
                 <input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => upload(p.key, e.target.files?.[0])} />
               </label>
-              {!p.receiptId && requireReceipts && missing.includes("receipt:" + p.key) && (
+              {!p.receiptId && needsReceipt(p) && missing.includes("receipt:" + p.key) && (
                 <span className="text-xs text-red-600">Receipt photo is required</span>
               )}
               {p.receiptId && (
@@ -248,6 +254,27 @@ export function ReportForm({
                   )}
                   View
                 </a>
+              )}
+            </div>
+            <div>
+              <label className={label}>
+                Receipt link {needsReceipt(p) ? <span className="text-red-600">(required over $50)</span> : <span className="font-normal text-slate-500">(required over $50)</span>}
+              </label>
+              <input
+                type="url"
+                inputMode="url"
+                value={p.receiptUrl}
+                onChange={(e) => update(p.key, { receiptUrl: e.target.value })}
+                placeholder="https://www.ebay.com/vod/… or order page link"
+                className="input"
+              />
+              {missing.includes("link:" + p.key) && (
+                <p className="mt-1 text-xs text-red-600">
+                  {p.receiptUrl.trim() ? "Paste the full link, starting with https://" : "Paste the link to the online order or receipt"}
+                </p>
+              )}
+              {needsReceipt(p) && !missing.length && (!p.receiptId || !p.receiptUrl.trim()) && (
+                <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">This part is over $50 – add a receipt photo and the receipt link.</p>
               )}
             </div>
           </div>

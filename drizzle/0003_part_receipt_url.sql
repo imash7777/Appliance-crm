@@ -1,0 +1,1 @@
+ALTER TABLE "report_parts" ADD COLUMN "receipt_url" text;

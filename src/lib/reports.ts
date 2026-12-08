@@ -9,6 +9,13 @@ export const PAYMENT_LABEL: Record<(typeof PAYMENT_METHODS)[number], string> = {
   CASH: "Cash", CARD: "Card", CHECK: "Check", ZELLE: "Zelle", OTHER: "Other",
 };
 
+/** Parts that cost more than this need a receipt photo AND a receipt link (technicians) */
+export const RECEIPT_REQUIRED_OVER_CENTS = 5000;
+
+export function isHttpUrl(s: string) {
+  try { const u = new URL(s); return u.protocol === "https:" || u.protocol === "http:"; } catch { return false; }
+}
+
 export const TIMEZONE = "America/New_York";
 export const DEFAULT_REVIEW_BONUS_CENTS = 1000;
 

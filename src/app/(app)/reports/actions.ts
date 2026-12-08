@@ -5,7 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db, t } from "@/db";
 import { audit, requireUser } from "@/lib/auth";
-import { isDateStr, parseMoney, PART_SOURCES, PAYMENT_METHODS } from "@/lib/reports";
+import { isDateStr, isHttpUrl, parseMoney, PART_SOURCES, PAYMENT_METHODS, RECEIPT_REQUIRED_OVER_CENTS } from "@/lib/reports";
 
 export type SaveState = { error?: string; fieldErrors?: Record<string, string> };
 
@@ -15,6 +15,7 @@ const partSchema = z.object({
   source: z.enum(PART_SOURCES),
   sourceOther: z.string().trim().max(100).optional().default(""),
   receiptId: z.string().max(64).optional().nullable(),
+  receiptUrl: z.string().trim().max(2000).optional().default(""),
 });
 
 export async function saveReport(_prev: SaveState, formData: FormData): Promise<SaveState> {
@@ -47,8 +48,10 @@ export async function saveReport(_prev: SaveState, formData: FormData): Promise<
   const partRows = parts.data.map((p) => ({ ...p, costCents: p.cost.trim() === "" ? null : parseMoney(p.cost) }));
   if (partRows.some((p) => p.costCents === null)) fieldErrors.parts = "Enter the cost of every part, like 34 or 21.50";
   else if (partRows.some((p) => p.source === "Other" && !p.sourceOther)) fieldErrors.parts = "Write where you bought the part";
-  // Technicians must attach a receipt for every part; office staff entering old reports may skip it
-  else if (user.role === "TECHNICIAN" && partRows.some((p) => !p.receiptId)) fieldErrors.parts = "Add a receipt photo for every part";
+  else if (partRows.some((p) => p.receiptUrl && !isHttpUrl(p.receiptUrl))) fieldErrors.parts = "The receipt link must start with https://";
+  // Technicians: parts over $50 need a receipt photo AND a receipt link (office staff entering old reports may skip)
+  else if (user.role === "TECHNICIAN" && partRows.some((p) => (p.costCents ?? 0) > RECEIPT_REQUIRED_OVER_CENTS && (!p.receiptId || !p.receiptUrl)))
+    fieldErrors.parts = "Parts over $50 need a receipt photo and a receipt link";
   if (Object.keys(fieldErrors).length) return { error: "Please fix the highlighted fields.", fieldErrors };
 
   // Who the report belongs to: technicians always themselves; office can pick
@@ -99,6 +102,7 @@ export async function saveReport(_prev: SaveState, formData: FormData): Promise<
       await tx.insert(t.reportParts).values(partRows.map((p) => ({
         reportId: id!, name: p.name, costCents: p.costCents!, source: p.source,
         sourceOther: p.source === "Other" ? p.sourceOther : null, receiptId: p.receiptId || null,
+        receiptUrl: p.receiptUrl || null,
       })));
     }
     return id!;

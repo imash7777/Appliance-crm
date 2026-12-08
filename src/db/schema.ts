@@ -240,6 +240,7 @@ export const reportParts = pgTable("report_parts", {
   source: text("source").notNull(), // eBay, Marcone, V&V Appliance Parts, Amazon, Parts Dr, Other
   sourceOther: text("source_other"), // filled when source is "Other"
   receiptId: text("receipt_id").references(() => receipts.id, { onDelete: "set null" }),
+  receiptUrl: text("receipt_url"), // link to the online order / receipt (eBay, Marcone, Amazon…)
   createdAt: createdAt(),
 }, (t) => [index("report_parts_report_idx").on(t.reportId)]);
 

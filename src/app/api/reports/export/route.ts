@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
     r.workDate, r.technician.name, r.jobNumber, r.appliance, r.problem, r.workDone,
     (r.amountCents / 100).toFixed(2), r.paymentMethod ?? "", (r.partsCents / 100).toFixed(2),
     ((r.amountCents - r.partsCents) / 100).toFixed(2),
-    r.parts.map((x) => `${x.name} $${(x.costCents / 100).toFixed(2)} (${sourceLabel(x.source, x.sourceOther)})${x.receiptId ? " [receipt]" : ""}`).join("; "),
+    r.parts.map((x) => `${x.name} $${(x.costCents / 100).toFixed(2)} (${sourceLabel(x.source, x.sourceOther)})${x.receiptId ? " [photo]" : ""}${x.receiptUrl ? ` [${x.receiptUrl}]` : ""}`).join("; "),
     r.reviewLeft ? "Yes" : "No", r.notes,
   ].map(cell).join(","));
 

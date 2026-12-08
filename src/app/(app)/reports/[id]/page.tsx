@@ -48,6 +48,7 @@ export default async function EditReportPage({ params }: PageProps<"/reports/[id
             sourceOther: p.sourceOther ?? "",
             receiptId: p.receiptId,
             receiptType: p.receiptId ? types.get(p.receiptId) ?? null : null,
+            receiptUrl: p.receiptUrl ?? "",
           })),
         }}
       />
