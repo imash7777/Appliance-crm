@@ -100,11 +100,14 @@ export const jobs = pgTable("jobs", {
   technicianId: text("technician_id").references(() => users.id),
   createdById: text("created_by_id").references(() => users.id),
   status: jobStatusEnum("status").notNull().default("NEW_ORDER"),
-  preferredDate: timestamp("preferred_date", { withTimezone: true }),
+  preferredDate: date("preferred_date"), // appointment day (YYYY-MM-DD)
   timeWindow: text("time_window"), // e.g. "8:00 AM - 12:00 PM"
+  windowStart: text("window_start"), // "08:00" – used to sort a day's jobs
   confirmed: boolean("confirmed").notNull().default(false),
   confirmedVia: contactChannelEnum("confirmed_via"),
   onTheWayAt: timestamp("on_the_way_at", { withTimezone: true }),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  signedAt: timestamp("signed_at", { withTimezone: true }),
   notes: text("notes"), // visible to technician
   adminNotes: text("admin_notes"), // office only
   subtotalCents: integer("subtotal_cents").notNull().default(0),
@@ -219,6 +222,7 @@ export const receipts = pgTable("receipts", {
 export const jobReports = pgTable("job_reports", {
   id: id(),
   technicianId: text("technician_id").notNull().references(() => users.id),
+  jobId: text("job_id").references(() => jobs.id, { onDelete: "set null" }), // the scheduled job this report closes
   workDate: date("work_date").notNull(), // the day the job was done (YYYY-MM-DD)
   jobNumber: text("job_number").notNull(),
   appliance: text("appliance"), // Refrigerator, Dryer…
@@ -322,7 +326,9 @@ export const customersRelations = relations(customers, ({ many }) => ({ jobs: ma
 export const jobsRelations = relations(jobs, ({ one, many }) => ({
   customer: one(customers, { fields: [jobs.customerId], references: [customers.id] }),
   technician: one(users, { fields: [jobs.technicianId], references: [users.id], relationName: "technician" }),
+  createdBy: one(users, { fields: [jobs.createdById], references: [users.id], relationName: "jobCreatedBy" }),
   lineItems: many(jobLineItems),
+  reports: many(jobReports),
   statusHistory: many(jobStatusHistory),
   invoices: many(invoices),
 }));
@@ -331,6 +337,7 @@ export const jobLineItemsRelations = relations(jobLineItems, ({ one }) => ({
 }));
 export const jobStatusHistoryRelations = relations(jobStatusHistory, ({ one }) => ({
   job: one(jobs, { fields: [jobStatusHistory.jobId], references: [jobs.id] }),
+  changedBy: one(users, { fields: [jobStatusHistory.changedById], references: [users.id] }),
 }));
 export const invoicesRelations = relations(invoices, ({ one }) => ({
   job: one(jobs, { fields: [invoices.jobId], references: [jobs.id] }),
@@ -338,6 +345,7 @@ export const invoicesRelations = relations(invoices, ({ one }) => ({
 
 export const jobReportsRelations = relations(jobReports, ({ one, many }) => ({
   technician: one(users, { fields: [jobReports.technicianId], references: [users.id] }),
+  job: one(jobs, { fields: [jobReports.jobId], references: [jobs.id] }),
   parts: many(reportParts),
 }));
 export const reportPartsRelations = relations(reportParts, ({ one }) => ({

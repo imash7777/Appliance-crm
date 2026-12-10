@@ -43,6 +43,13 @@
       "when": 1796774049109,
       "tag": "0005_google_reviews",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796943003377,
+      "tag": "0006_jobs_schedule",
+      "breakpoints": true
     }
   ]
 }

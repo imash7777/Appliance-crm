@@ -17,6 +17,7 @@ export type PartDraft = {
 
 export type ReportDraft = {
   id?: string;
+  jobId?: string;
   technicianId?: string;
   workDate: string;
   jobNumber: string;
@@ -123,6 +124,7 @@ export function ReportForm({
       className="space-y-4"
     >
       {initial.id && <input type="hidden" name="id" value={initial.id} />}
+      {initial.jobId && <input type="hidden" name="jobId" value={initial.jobId} />}
       <input type="hidden" name="parts" value={JSON.stringify(parts.map((p) => ({ name: p.name, cost: p.cost, source: p.source, sourceOther: p.sourceOther, receiptId: p.receiptId, receiptUrl: p.receiptUrl.trim() })))} />
       <input type="hidden" name="reviewLeft" value={review} />
       <input type="hidden" name="paymentMethod" value={payment} />

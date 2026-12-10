@@ -79,7 +79,7 @@ async function main() {
       const [j1, j2] = await db.insert(s.jobs).values([
         { title: "Refrigerator not cooling", applianceType: "Refrigerator", brand: "Samsung", customerId: c1.id,
           address: c1.address, technicianId: tech.id, createdById: cc.id, status: "ASSIGNED",
-          preferredDate: new Date(), timeWindow: "8:00 AM - 12:00 PM", totalCents: 8500 },
+          preferredDate: new Date().toISOString().slice(0, 10), timeWindow: "8:00 AM - 12:00 PM", windowStart: "08:00", totalCents: 8500 },
         { title: "Washer won't drain", applianceType: "Washer", brand: "LG", customerId: c2.id,
           address: c2.address, createdById: cc.id, status: "NEW_ORDER" },
       ]).returning();

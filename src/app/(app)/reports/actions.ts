@@ -5,6 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db, t } from "@/db";
 import { audit, requireUser } from "@/lib/auth";
+import { getJobFor, logStatus } from "@/lib/jobs";
 import { isDateStr, isHttpUrl, parseMoney, PART_SOURCES, PAYMENT_METHODS, RECEIPT_REQUIRED_OVER_CENTS } from "@/lib/reports";
 
 export type SaveState = { error?: string; fieldErrors?: Record<string, string> };
@@ -77,7 +78,12 @@ export async function saveReport(_prev: SaveState, formData: FormData): Promise<
     for (const p of partRows) if (p.receiptId && !ok.has(p.receiptId)) p.receiptId = null;
   }
 
+  // Report that closes a scheduled job
+  const jobIdRaw = String(formData.get("jobId") ?? "");
+  const linkedJob = jobIdRaw ? await getJobFor(user, jobIdRaw) : null;
+
   const values = {
+    ...(linkedJob ? { jobId: linkedJob.id } : {}),
     technicianId,
     workDate,
     jobNumber,
@@ -108,6 +114,11 @@ export async function saveReport(_prev: SaveState, formData: FormData): Promise<
     return id!;
   });
 
+  if (linkedJob && linkedJob.status !== "COMPLETED") {
+    await db.update(t.jobs).set({ status: "COMPLETED", completedAt: new Date(), paymentMethod: values.paymentMethod }).where(eq(t.jobs.id, linkedJob.id));
+    await logStatus(linkedJob.id, linkedJob.status, "COMPLETED", user.id, "Completed with technician report");
+    revalidatePath(`/jobs/${linkedJob.id}`); revalidatePath("/jobs"); revalidatePath("/schedule"); revalidatePath("/map");
+  }
   await audit(reportId ? "report.update" : "report.create", { userId: user.id, entity: "job_report", entityId: savedId });
   revalidatePath("/reports");
   revalidatePath("/");
