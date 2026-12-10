@@ -5,6 +5,7 @@ import { getJobFor } from "@/lib/jobs";
 import { technicianOptions } from "@/lib/report-data";
 import { jobNo } from "@/lib/format";
 import { JobForm } from "../../job-form";
+import { splitAddress } from "@/lib/address-shared";
 
 export const metadata = { title: "Edit job" };
 
@@ -24,7 +25,7 @@ export default async function EditJobPage({ params }: PageProps<"/jobs/[id]/edit
         technicians={techs.map((x) => ({ id: x.id, name: x.name }))}
         initial={{
           id: job.id, customerName: job.customer.name, phone: job.customer.phone, email: job.customer.email ?? "",
-          address: job.address ?? job.customer.address ?? "", applianceType: job.applianceType ?? "", brand: job.brand ?? "",
+          ...splitAddress(job.address ?? job.customer.address ?? ""), applianceType: job.applianceType ?? "", brand: job.brand ?? "",
           model: job.model ?? "", problem: job.problem ?? "", technicianId: job.technicianId ?? "",
           preferredDate: job.preferredDate ?? "", timeWindow: job.timeWindow ?? "", confirmed: job.confirmed,
           confirmedVia: job.confirmedVia ?? "PHONE", serviceFee: "", notes: job.notes ?? "", adminNotes: job.adminNotes ?? "",

@@ -9,6 +9,7 @@ import { audit, requireRole, requireUser } from "@/lib/auth";
 import { findCustomerByPhone, formatPhone, geocode, getJobFor, logStatus, recalcTotals } from "@/lib/jobs";
 import { TECH_STATUSES, TIME_WINDOWS } from "@/lib/jobs-shared";
 import { isDateStr, parseMoney } from "@/lib/reports";
+import { joinAddress } from "@/lib/address-shared";
 
 export type JobFormState = { error?: string; fieldErrors?: Record<string, string> };
 
@@ -17,7 +18,10 @@ const jobSchema = z.object({
   customerName: z.string().trim().min(1, "Enter the customer's name").max(120),
   phone: z.string().trim().min(7, "Enter the phone number").max(30),
   email: z.string().trim().max(200).optional().default(""),
-  address: z.string().trim().min(5, "Enter the full address").max(300),
+  street: z.string().trim().min(3, "Enter the street address").max(200),
+  city: z.string().trim().min(2, "Enter the city").max(80),
+  state: z.string().trim().regex(/^[A-Za-z]{2}$/, "2 letters, like PA"),
+  zip: z.string().trim().regex(/^\d{5}(-\d{4})?$/, "5-digit ZIP"),
   applianceType: z.string().trim().min(1, "Choose the appliance").max(60),
   brand: z.string().trim().max(60).optional().default(""),
   model: z.string().trim().max(80).optional().default(""),
@@ -40,7 +44,8 @@ export async function saveJob(_prev: JobFormState, fd: FormData): Promise<JobFor
     for (const i of parsed.error.issues) fieldErrors[String(i.path[0])] ??= i.message;
     return { error: "Please fix the highlighted fields.", fieldErrors };
   }
-  const v = parsed.data;
+  const v = { ...parsed.data, state: parsed.data.state.toUpperCase() };
+  const address = joinAddress(v);
   if (v.email && !z.string().email().safeParse(v.email).success) return { error: "Email looks wrong.", fieldErrors: { email: "Check the email" } };
   const feeCents = v.serviceFee ? parseMoney(v.serviceFee) : 0;
   if (feeCents === null) return { error: "Service fee must be a number.", fieldErrors: { serviceFee: "Like 85" } };
@@ -54,20 +59,24 @@ export async function saveJob(_prev: JobFormState, fd: FormData): Promise<JobFor
   // Customer: reuse by phone number, update their details
   let customer = await findCustomerByPhone(phone);
   if (customer) {
-    await db.update(t.customers).set({ name: v.customerName, email: v.email || customer.email, address: v.address }).where(eq(t.customers.id, customer.id));
+    await db.update(t.customers).set({ name: v.customerName, email: v.email || customer.email, address, city: v.city, state: v.state, zip: v.zip }).where(eq(t.customers.id, customer.id));
   } else {
-    [customer] = await db.insert(t.customers).values({ name: v.customerName, phone, email: v.email || null, address: v.address }).returning();
+    [customer] = await db.insert(t.customers).values({ name: v.customerName, phone, email: v.email || null, address, city: v.city, state: v.state, zip: v.zip }).returning();
   }
 
   const existing = v.id ? await db.query.jobs.findFirst({ where: eq(t.jobs.id, v.id) }) : null;
   if (v.id && !existing) return { error: "Job not found." };
-  const addressChanged = !existing || existing.address !== v.address;
-  const geo = addressChanged ? await geocode(v.address) : null;
+  const addressChanged = !existing || existing.address !== address;
+  // Picked from the suggestions → we already know where it is on the map
+  const pickedLat = Number(fd.get("lat")), pickedLng = Number(fd.get("lng"));
+  const picked = fd.get("lat") && Number.isFinite(pickedLat) && Number.isFinite(pickedLng) && Math.abs(pickedLat) <= 90 && Math.abs(pickedLng) <= 180
+    ? { lat: pickedLat, lng: pickedLng } : null;
+  const geo = addressChanged ? picked ?? (await geocode(address)) : null;
 
   const values = {
     title: `${v.brand ? v.brand + " " : ""}${v.applianceType} – ${v.problem}`.slice(0, 200),
     applianceType: v.applianceType, brand: v.brand || null, model: v.model || null, problem: v.problem,
-    customerId: customer.id, address: v.address,
+    customerId: customer.id, address,
     ...(addressChanged ? { latitude: geo?.lat ?? null, longitude: geo?.lng ?? null } : {}),
     technicianId: v.technicianId || null,
     preferredDate: v.preferredDate, timeWindow: v.timeWindow, windowStart,

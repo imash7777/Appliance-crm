@@ -5,6 +5,7 @@ import { db, t } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
 import { findCustomerByPhone } from "@/lib/jobs";
 import { jobNo } from "@/lib/format";
+import { splitAddress } from "@/lib/address-shared";
 
 export async function GET(req: NextRequest) {
   const user = await getCurrentUser();
@@ -16,7 +17,10 @@ export async function GET(req: NextRequest) {
     columns: { id: true, number: true, title: true, status: true, preferredDate: true },
   });
   return NextResponse.json({
-    customer: { id: c.id, name: c.name, email: c.email, phone: c.phone, address: c.address },
+    customer: {
+      id: c.id, name: c.name, email: c.email, phone: c.phone,
+      ...(c.city && c.state ? { street: splitAddress(c.address ?? "").street, city: c.city, state: c.state, zip: c.zip ?? "" } : splitAddress(c.address ?? "")),
+    },
     jobs: jobs.map((j) => ({ ...j, label: jobNo(j.number) })),
   });
 }

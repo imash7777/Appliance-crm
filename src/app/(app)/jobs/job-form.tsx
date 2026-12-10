@@ -5,15 +5,16 @@ import { Loader2, UserCheck } from "lucide-react";
 import { saveJob, type JobFormState } from "./actions";
 import { APPLIANCES } from "@/lib/reports";
 import { TIME_WINDOWS } from "@/lib/jobs-shared";
+import { AddressInput } from "@/components/address-input";
 
 export type JobDraft = {
-  id?: string; customerName: string; phone: string; email: string; address: string;
+  id?: string; customerName: string; phone: string; email: string; street: string; city: string; state: string; zip: string;
   applianceType: string; brand: string; model: string; problem: string; technicianId: string;
   preferredDate: string; timeWindow: string; confirmed: boolean; confirmedVia: string;
   serviceFee: string; notes: string; adminNotes: string;
 };
 
-type Found = { customer: { name: string; email: string | null; address: string | null } | null; jobs?: { id: string; label: string; title: string; status: string }[] };
+type Found = { customer: { name: string; email: string | null; street: string; city: string; state: string; zip: string } | null; jobs?: { id: string; label: string; title: string; status: string }[] };
 
 export function JobForm({ initial, technicians }: { initial: JobDraft; technicians: { id: string; name: string }[] }) {
   const [state, action, pending] = useActionState<JobFormState, FormData>(saveJob, {});
@@ -39,7 +40,7 @@ export function JobForm({ initial, technicians }: { initial: JobDraft; technicia
           ...x,
           customerName: x.customerName || json.customer!.name,
           email: x.email || json.customer!.email || "",
-          address: x.address || json.customer!.address || "",
+          ...(x.street ? {} : { street: json.customer!.street, city: json.customer!.city, state: json.customer!.state, zip: json.customer!.zip }),
         }));
       }
     } catch {} finally { setLookup("idle"); }
@@ -87,9 +88,30 @@ export function JobForm({ initial, technicians }: { initial: JobDraft; technicia
           </div>
         )}
         <div>
-          <label htmlFor="address" className={lbl}>Service address</label>
-          <input id="address" name="address" required value={v.address} onChange={set("address")} placeholder="Street, City, PA ZIP" className="input" />
-          {err("address")}
+          <label htmlFor="street" className={lbl}>Street address</label>
+          <AddressInput
+            name="street" required value={v.street} placeholder="Start typing: 768 Venango…"
+            onChange={(street) => setV((x) => ({ ...x, street }))}
+            onPick={(a) => setV((x) => ({ ...x, street: a.street, city: a.city || x.city, state: a.state || x.state, zip: a.zip || x.zip }))}
+          />
+          {err("street")}
+        </div>
+        <div className="grid grid-cols-[1fr_80px_110px] gap-3">
+          <div>
+            <label htmlFor="city" className={lbl}>City</label>
+            <input id="city" name="city" required value={v.city} onChange={set("city")} placeholder="Pittsburgh" className="input" />
+            {err("city")}
+          </div>
+          <div>
+            <label htmlFor="state" className={lbl}>State</label>
+            <input id="state" name="state" required maxLength={2} value={v.state} onChange={(e) => setV((x) => ({ ...x, state: e.target.value.toUpperCase() }))} placeholder="PA" className="input uppercase" />
+            {err("state")}
+          </div>
+          <div>
+            <label htmlFor="zip" className={lbl}>ZIP</label>
+            <input id="zip" name="zip" required inputMode="numeric" maxLength={10} value={v.zip} onChange={set("zip")} placeholder="15209" className="input" />
+            {err("zip")}
+          </div>
         </div>
         <div>
           <label htmlFor="email" className={lbl}>Email (optional)</label>

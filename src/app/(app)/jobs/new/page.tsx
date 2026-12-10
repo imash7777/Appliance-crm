@@ -23,7 +23,7 @@ export default async function NewJobPage({ searchParams }: PageProps<"/jobs/new"
       <JobForm
         technicians={techs.map((x) => ({ id: x.id, name: x.name }))}
         initial={{
-          customerName: "", phone: str("phone"), email: "", address: "", applianceType: "", brand: "", model: "", problem: "",
+          customerName: "", phone: str("phone"), email: "", street: "", city: "", state: "PA", zip: "", applianceType: "", brand: "", model: "", problem: "",
           technicianId: "", preferredDate: str("date") || todayStr(), timeWindow: "", confirmed: false, confirmedVia: "PHONE",
           serviceFee: fee ? String(fee.priceCents / 100) : "85", notes: "", adminNotes: "",
         }}
